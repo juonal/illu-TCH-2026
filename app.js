@@ -146,19 +146,17 @@ function buildMap() {
     if (vert) g += `<text class="no" x="${c.cx}" y="${c.cy}" fill="${tc}" transform="rotate(-90 ${c.cx} ${c.cy})">${b.booth}</text>`;
     else g += `<text class="no v0" x="${c.cx}" y="${c.cy}" fill="${tc}">${b.booth}</text>`;
     if (!vert) {
-      const pad = 4, icon = b.img ? Math.max(0, Math.min(c.h - 18, c.w * 0.5, 70)) : 0;
-      c.icon = icon ? {x: c.x + pad, y: c.y + 15, s: icon} : null;
-      // l1：小攤位號 + icon；l2：再加品牌名
-      g += `<text class="s v1" x="${c.x + pad + 1}" y="${c.y + 8}" fill="${tc}">${b.booth}</text>`;
+      const pad = 4, icon = b.img ? Math.max(0, Math.min(c.h - 22, c.w * 0.45, 70)) : 0;
+      c.icon = icon ? {x: icon + 50 < c.w ? c.x + pad : c.cx - icon / 2, y: c.y + 18, s: icon} : null;
+      // v1：攤位號（上方置中）+ icon；v2：再加品牌名
+      g += `<text class="s v1" x="${c.cx}" y="${c.y + 9.5}" fill="${tc}">${b.booth}</text>`;
       if (!icon) {
-        const lines = wrap(b.name, (c.w - 8) / 10, Math.max(1, Math.floor((c.h - 18) / 12)));
-        g += lines.map((l, i) => `<text class="nm v1" x="${c.x + pad}" y="${c.y + 16 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
-      } else {
+        const lines = wrap(b.name, (c.w - 8) / 10, Math.max(1, Math.floor((c.h - 20) / 12)));
+        g += lines.map((l, i) => `<text class="nm v1" x="${c.x + pad}" y="${c.y + 18 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
+      } else if (icon + 50 < c.w || c.w - icon - pad * 3 > 18) {
         const avail = c.w - icon - pad * 3;
-        if (avail > 18) {
-          const lines = wrap(b.name, avail / 10, Math.max(1, Math.floor((c.h - 16) / 12)));
-          g += lines.map((l, i) => `<text class="nm v2" x="${c.x + pad * 2 + icon}" y="${c.y + 16 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
-        }
+        const lines = wrap(b.name, avail / 10, Math.max(1, Math.floor((c.h - 20) / 12)));
+        g += lines.map((l, i) => `<text class="nm v2" x="${c.x + pad * 2 + icon}" y="${c.y + 18 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
       }
     }
     h += g + '</g>';
@@ -173,7 +171,7 @@ const vw = () => vp.clientWidth, vh = () => vp.clientHeight;
 function applyView() {
   const W = vw(), H = vh(); if (!W) return;
   svg.setAttribute('viewBox', `${V.x.toFixed(1)} ${V.y.toFixed(1)} ${(W / V.s).toFixed(1)} ${(H / V.s).toFixed(1)}`);
-  const nl = V.s >= 2 ? 2 : V.s >= 1 ? 1 : 0;
+  const nl = V.s >= 1.6 ? 2 : V.s >= 0.7 ? 1 : 0;
   if (nl !== lod) { lod = nl; svg.setAttribute('class', 'lod' + nl); }
   scheduleSettle();
 }
@@ -198,22 +196,31 @@ function setZone(z, noFit) {
   $$('#zoneSeg button').forEach(b => b.classList.toggle('on', b.dataset.z === z));
   if (!noFit) fitBox(z === 'ALL' ? [0, 0, LAY.w, LAY.h] : LAY.zones[z]);
 }
-function centerOn(id, s = 2.1) {
+function centerOn(id, s = 1.7) {
   const c = CELL[id]; if (!c) return;
   V.s = Math.max(V.s, s);
   V.x = c.cx - vw() / V.s / 2; V.y = c.cy - vh() * 0.28 / V.s; clampView(); applyView();
 }
 // 狀態：收藏／想買／已逛／選取
 function renderPins() {
-  const r = Math.max(11, 9 / V.s), fs = r * 1.15;
   let h = '';
   for (const el of gCells.children) {
     const id = el.dataset.b, n = itemsOf(id).filter(i => !i.bought).length;
     el.classList.toggle('v', !!S.visited[id]); el.classList.toggle('f', !!S.fav[id]);
-    const c = CELL[id]; let bx = c.bx[2] - r * 0.6; const by = c.bx[1] + r * 0.6;
-    if (n) { h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#e84a7a" stroke-width="${r * .18}"/><text x="${bx}" y="${by}" font-size="${fs}">${n}</text></g>`; bx -= r * 2.1; }
-    if (S.fav[id]) h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#f5b400" stroke-width="${r * .18}"/><text x="${bx}" y="${by + r * .05}" font-size="${fs}">★</text></g>`;
-    else if (S.visited[id] && !n) h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#8a93a3" stroke-width="${r * .18}"/><text x="${bx}" y="${by}" font-size="${fs}">✓</text></g>`;
+    if (!n && !S.fav[id] && !S.visited[id]) continue;
+    const c = CELL[id], x1 = c.bx[2], y0 = c.bx[1], y1 = c.bx[3];
+    const t = Math.min(24, (c.bx[3] - c.bx[1]) * 0.5, (c.bx[2] - c.bx[0]) * 0.32);
+    // 右上折角：想買（粉紅，含件數）優先，否則收藏（金色 ★）
+    if (n || S.fav[id]) {
+      h += `<path class="dog" d="M${x1 - t} ${y0}H${x1}V${y0 + t}Z" fill="${n ? '#e84a7a' : '#f5b400'}"/>`;
+      h += `<text class="dogt" x="${x1 - t * 0.3}" y="${y0 + t * 0.32}" font-size="${t * 0.42}">${n ? n : '★'}</text>`;
+    }
+    // 右下折角：已逛（灰色 ✓）
+    if (S.visited[id]) {
+      const u = t * 0.8;
+      h += `<path class="dog" d="M${x1} ${y1 - u}V${y1}H${x1 - u}Z" fill="#7d8796"/>`;
+      h += `<text class="dogt" x="${x1 - u * 0.3}" y="${y1 - u * 0.3}" font-size="${u * 0.45}">✓</text>`;
+    }
   }
   if (selBooth && CELL[selBooth]) {
     const sw = Math.max(6, 4 / V.s);

@@ -50,12 +50,13 @@ main{flex:1;min-height:0;position:relative}
 .cell rect.bg{stroke:#fff;stroke-width:3}
 .cell text{text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .cell .no{font-weight:700;font-size:17px}
-.cell .s{font-size:11px;font-weight:700;text-anchor:start}
+.cell .s{font-size:12.5px;font-weight:700}
 .cell .nm{font-size:10px;text-anchor:start;dominant-baseline:hanging}
 .lod0 .v1,.lod0 .v2,.lod1 .v0,.lod1 .v2,.lod2 .v0{display:none}
 .cell.v rect.bg{opacity:.4}
-.cell.f rect.bg{stroke:#f5b400;stroke-width:6}
-.badge circle{stroke:#fff}.badge text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.cell.f rect.bg{stroke:#f5b400;stroke-width:5}
+.dog{stroke:#fff;stroke-width:2;stroke-linejoin:round;pointer-events:none}.dogt{fill:#fff;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+#mapSvg.lod0 .dogt{display:none}
 .sel{fill:none;stroke:#e84a7a;animation:selp 1.2s ease-in-out infinite}
 @keyframes selp{50%{stroke-opacity:.25}}
 .ztext{fill:#1f4fa3;font-weight:800;text-anchor:middle;dominant-baseline:central}
