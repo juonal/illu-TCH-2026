@@ -275,7 +275,7 @@ function renderPoi() {
 const iconDone = new Set(); let settleT;
 function scheduleSettle() { clearTimeout(settleT); settleT = setTimeout(settle, 140); }
 function settle() {
-  renderPins(); renderPoi();
+  renderPins(); renderPoi(); renderRoute();
   const W = vw() / V.s, H = vh() / V.s, cx = V.x + W / 2, cy = V.y + H / 2;
   if (zone !== 'ALL' || V.s > minS() * 1.6) {
     for (const z of 'ABC') { const [x0, y0, x1, y1] = LAY.zones[z]; if (cx >= x0 && cx <= x1 && cy >= y0 - 200 && cy <= y1 + 200) { if (zone !== z) setZone(z, true); break; } }
@@ -294,7 +294,7 @@ function settle() {
 const ptrs = new Map(); let gesture = null, lastTap = 0;
 const rel = e => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 vp.addEventListener('pointerdown', e => {
-  if (e.target.closest('.map-tools')) return;
+  if (e.target.closest('.map-tools, .route-bar, .map-legend')) return;
   vp.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, rel(e));
   if (ptrs.size === 1) { const [x, y] = rel(e); gesture = {type: 'pan', sx: x, sy: y, vx: V.x, vy: V.y, moved: false, t: Date.now()}; }
   else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; gesture = {type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: V.s, moved: true}; }
@@ -350,6 +350,287 @@ function gotoBooth(id) {
   requestAnimationFrame(() => { layoutMap(); setZone(b.zone, true); centerOn(id); renderPins(); });
   setTimeout(() => openSheet(id), 450);
 }
+
+/* ---------- 逛展路線（走道網格 + 最短路徑 + 2-opt） ---------- */
+const RG = 20, UPM = 487 / 18;            // 網格 20 單位；柱距 18 m ＝ 487 單位
+const GW = Math.ceil(3720 / RG), GH = Math.ceil(2110 / RG);
+const ENTR = {entrance: {x: 870, y: 2085, label: '一般票入口'}, exit: {x: 3480, y: 2085, label: '出口'}};
+let GRID = null;
+function buildGrid() {
+  if (GRID) return GRID;
+  const walk = new Uint8Array(GW * GH);
+  const inHall = (x, y) => LAY.hall.some(h => x >= h[0] && x <= h[2] && y >= h[1] && y <= h[3]) || (x >= 2330 && x <= 2390 && y >= 520 && y <= 2100);
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) walk[j * GW + i] = inHall(i * RG + RG / 2, j * RG + RG / 2) ? 1 : 0;
+  const block = (x0, y0, x1, y1) => {
+    for (let j = Math.max(0, Math.floor(y0 / RG)); j <= Math.min(GH - 1, Math.floor(y1 / RG)); j++)
+      for (let i = Math.max(0, Math.floor(x0 / RG)); i <= Math.min(GW - 1, Math.floor(x1 / RG)); i++) {
+        const cx = i * RG + RG / 2, cy = j * RG + RG / 2;
+        if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) walk[j * GW + i] = 0;
+      }
+  };
+  const E = 9; // 攤位外擴，避免從格子縫隙穿過去
+  for (const rs of Object.values(LAY.cells)) for (const r of rs) block(r[0] - E, r[1] - E, r[2] + E, r[3] + E);
+  for (const m of LAY.marks) if (!m.icon) block(m.x - 4, m.y - 4, m.x + m.w + 4, m.y + m.h + 4);
+  for (const [x, y, w] of LAY.pillars) block(x - 6, y - 6, x + w + 6, y + w + 6);
+  for (const [x, y, r] of LAY.stamps) block(x - r, y - r, x + r, y + r);
+  block(1700, 1618, 2240, 1786); // B-218 區塊內部空隙
+  const nearestWalk = (x, y) => {
+    const ci = Math.min(GW - 1, Math.max(0, Math.floor(x / RG))), cj = Math.min(GH - 1, Math.max(0, Math.floor(y / RG)));
+    let best = -1, bd = Infinity;
+    for (let rad = 0; rad < 25 && best < 0; rad++)
+      for (let j = cj - rad; j <= cj + rad; j++) for (let i = ci - rad; i <= ci + rad; i++) {
+        if (i < 0 || j < 0 || i >= GW || j >= GH || !walk[j * GW + i]) continue;
+        const d = (i * RG + RG / 2 - x) ** 2 + (j * RG + RG / 2 - y) ** 2;
+        if (d < bd) { bd = d; best = j * GW + i; }
+      }
+    return best;
+  };
+  // 攤位進出點：從攤位中心往外找最近的走道格（＝攤位面向的走道）
+  const access = {};
+  for (const [id, c] of Object.entries(CELL)) access[id] = nearestWalk(c.cx, c.cy);
+  for (const [k, p] of Object.entries(ENTR)) access['@' + k] = nearestWalk(p.x, p.y);
+  return GRID = {walk, access};
+}
+function dijkstra(src) {
+  const {walk} = GRID, N = GW * GH;
+  const dist = new Float64Array(N).fill(Infinity), par = new Int32Array(N).fill(-1);
+  const heap = [[0, src]]; dist[src] = 0;
+  const push = (d, n) => { heap.push([d, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  while (heap.length) {
+    const [d, n] = pop(); if (d > dist[n]) continue;
+    const i = n % GW, j = (n - i) / GW;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
+      const m = nj * GW + ni; if (!walk[m]) continue;
+      if (di && dj && (!walk[j * GW + ni] || !walk[nj * GW + i])) continue; // 不切角
+      const nd = d + (di && dj ? 1.4142 : 1);
+      if (nd < dist[m]) { dist[m] = nd; par[m] = n; push(nd, m); }
+    }
+  }
+  return {dist, par};
+}
+function planRoute(stops, startKey, endKey) {
+  buildGrid();
+  const nodes = [startKey, ...stops]; if (endKey) nodes.push(endKey);
+  const acc = nodes.map(k => GRID.access[k]);
+  const runs = acc.map(a => dijkstra(a));
+  const D = nodes.map((_, a) => nodes.map((_, b) => runs[a].dist[acc[b]]));
+  const n = stops.length, last = endKey ? n + 1 : null;
+  // 最近鄰居法
+  let order = [0]; const left = new Set(stops.map((_, i) => i + 1));
+  while (left.size) { const cur = order[order.length - 1]; let bi = -1, bd = Infinity; for (const k of left) if (D[cur][k] < bd) { bd = D[cur][k]; bi = k; } if (bi < 0) bi = left.values().next().value; order.push(bi); left.delete(bi); }
+  if (last != null) order.push(last);
+  // 2-opt
+  const cost = o => { let s = 0; for (let i = 1; i < o.length; i++) s += D[o[i - 1]][o[i]]; return s; };
+  const hi = last != null ? order.length - 2 : order.length - 1;
+  let improved = true, guard = 0;
+  while (improved && guard++ < 200) {
+    improved = false;
+    for (let i = 1; i < hi; i++) for (let k = i + 1; k <= hi; k++) {
+      const a = order[i - 1], b = order[i], c = order[k], d = order[k + 1];
+      const before = D[a][b] + (d != null ? D[c][d] : 0), after = D[a][c] + (d != null ? D[b][d] : 0);
+      if (after < before - 1e-6) { order = [...order.slice(0, i), ...order.slice(i, k + 1).reverse(), ...order.slice(k + 1)]; improved = true; }
+    }
+  }
+  // Or-opt：把單一站搬到更好的位置，和 2-opt 交替直到沒有改善
+  const lo = 1, hiIdx = () => last != null ? order.length - 2 : order.length - 1;
+  for (let round = 0; round < 30; round++) {
+    let moved = false;
+    for (let i = lo; i <= hiIdx(); i++) {
+      const base = cost(order), node = order[i];
+      const rest = [...order.slice(0, i), ...order.slice(i + 1)];
+      let best = base, bj = -1;
+      for (let j = 1; j <= (last != null ? rest.length - 1 : rest.length); j++) {
+        const cand = [...rest.slice(0, j), node, ...rest.slice(j)];
+        const c = cost(cand); if (c < best - 1e-6) { best = c; bj = j; }
+      }
+      if (bj >= 0) { order = [...rest.slice(0, bj), node, ...rest.slice(bj)]; moved = true; }
+    }
+    let imp = true, g2 = 0;
+    while (imp && g2++ < 200) { imp = false; const h2 = hiIdx();
+      for (let i = 1; i < h2; i++) for (let k = i + 1; k <= h2; k++) {
+        const a2 = order[i - 1], b2 = order[i], c2 = order[k], d2 = order[k + 1];
+        const before = D[a2][b2] + (d2 != null ? D[c2][d2] : 0), after = D[a2][c2] + (d2 != null ? D[b2][d2] : 0);
+        if (after < before - 1e-6) { order = [...order.slice(0, i), ...order.slice(i, k + 1).reverse(), ...order.slice(k + 1)]; imp = true; moved = true; }
+      } }
+    if (!moved) break;
+  }
+  // 路徑線
+  const legs = [];
+  for (let t = 1; t < order.length; t++) {
+    const a = order[t - 1], b = order[t]; const par = runs[a].par;
+    const pts = []; let c = acc[b];
+    while (c !== -1 && c !== acc[a]) { pts.push(c); c = par[c]; }
+    pts.push(acc[a]); pts.reverse();
+    const xy = pts.map(p => [(p % GW) * RG + RG / 2, Math.floor(p / GW) * RG + RG / 2]);
+    const simp = xy.filter((p, i) => { if (i === 0 || i === xy.length - 1) return true; const q = xy[i - 1], r = xy[i + 1]; return (p[0] - q[0]) * (r[1] - p[1]) !== (p[1] - q[1]) * (r[0] - p[0]); });
+    legs.push({pts: simp, m: Math.round(D[a][b] * RG / UPM)});
+  }
+  return {stops: order.slice(1, last != null ? -1 : undefined).map(i => nodes[i]), legs, total: Math.round(cost(order) * RG / UPM)};
+}
+// 狀態：S.route = {opts, stops, cur}；路徑（legs）每次開啟重新計算
+let RT = null; // {stops, legs, total}
+function routeTargets(o) {
+  const set = new Set();
+  for (const b of BOOTHS) {
+    if (o.skipVisited && S.visited[b.booth]) continue;
+    if (o.buy && itemsOf(b.booth).some(i => !i.bought)) set.add(b.booth);
+    if (o.fav && S.fav[b.booth]) set.add(b.booth);
+  }
+  return [...set];
+}
+function makeRoute(o) {
+  const stops = routeTargets(o);
+  if (!stops.length) return false;
+  const start = o.start === 'sel' && o.startBooth && CELL[o.startBooth] ? o.startBooth : '@' + (o.start === 'exit' ? 'exit' : 'entrance');
+  const list = stops.filter(s => s !== start);
+  const end = o.end === 'none' ? null : '@' + o.end;
+  const r = planRoute(list, start, end);
+  RT = {...r, start, end};
+  S.route = {opts: o, stops: r.stops, cur: 0, start, end}; save();
+  return true;
+}
+function restoreRoute() {
+  const R0 = S.route; if (!R0 || !R0.stops || !R0.stops.length) return;
+  try {
+    buildGrid();
+    const nodes = [R0.start, ...R0.stops]; if (R0.end) nodes.push(R0.end);
+    const legs = []; let total = 0;
+    for (let t = 1; t < nodes.length; t++) {
+      const a = GRID.access[nodes[t - 1]], b = GRID.access[nodes[t]]; const run = dijkstra(a);
+      const pts = []; let c = b; while (c !== -1 && c !== a) { pts.push(c); c = run.par[c]; } pts.push(a); pts.reverse();
+      const xy = pts.map(p => [(p % GW) * RG + RG / 2, Math.floor(p / GW) * RG + RG / 2]);
+      const m = Math.round(run.dist[b] * RG / UPM); total += m;
+      legs.push({pts: xy.filter((p, i) => { if (i === 0 || i === xy.length - 1) return true; const q = xy[i - 1], r = xy[i + 1]; return (p[0] - q[0]) * (r[1] - p[1]) !== (p[1] - q[1]) * (r[0] - p[0]); }), m});
+    }
+    RT = {stops: R0.stops, legs, total, start: R0.start, end: R0.end};
+  } catch (e) { RT = null; }
+}
+const nodeXY = k => k.startsWith('@') ? ENTR[k.slice(1)] : {x: CELL[k].cx, y: CELL[k].cy};
+function renderRoute() {
+  const g = $('#gRoute');
+  vp.classList.toggle('route-on', !!RT); $('#routeBtn').classList.toggle('on', !!RT);
+  if (!RT) { g.innerHTML = ''; $('#routeBar').hidden = true; return; }
+  const cur = S.route.cur; let h = '';
+  RT.legs.forEach((l, i) => {
+    const cls = i < cur ? 'done' : i === cur ? 'cur' : '';
+    const pts = l.pts.map(p => p.join(',')).join(' ');
+    h += `<polyline class="rcase ${cls}" points="${pts}" stroke-width="${i === cur ? 11 : 9}"/><polyline class="rpath ${cls}" points="${pts}" stroke-width="${i === cur ? 5.5 : 4.5}"/>`;
+  });
+  const r = Math.max(14, 11 / V.s), fs = r * 1.05;
+  const s0 = nodeXY(RT.start);
+  const tag = (p, t) => `<g class="rend"><rect x="${p.x - r * 1.5}" y="${p.y - r * .95}" width="${r * 3}" height="${r * 1.9}" rx="${r * .5}" stroke-width="${r * .16}"/><text x="${p.x}" y="${p.y}" font-size="${fs * .78}">${t}</text></g>`;
+  h += tag(nodeXY(RT.start), '起點');
+  if (RT.end) h += tag(nodeXY(RT.end), '終點');
+  RT.stops.forEach((id, i) => {
+    const c = CELL[id]; if (!c) return;
+    const st = i < cur ? 'done' : i === cur ? 'cur' : '', rr = i === cur ? r * 1.3 : r;
+    h += `<g class="rstop ${st}"><circle cx="${c.cx + rr * .12}" cy="${c.cy + rr * .16}" r="${rr}" class="sh"/><circle cx="${c.cx}" cy="${c.cy}" r="${rr}" stroke-width="${r * .16}"/><text x="${c.cx}" y="${c.cy + rr * .04}" font-size="${i === cur ? fs * 1.2 : fs}">${i < cur ? '✓' : i + 1}</text></g>`;
+  });
+  g.innerHTML = h;
+  renderRouteBar();
+}
+function renderRouteBar() {
+  const bar = $('#routeBar'); if (!RT) { bar.hidden = true; return; }
+  const n = RT.stops.length, cur = S.route.cur;
+  if (cur >= n) {
+    bar.innerHTML = `<div class="rb-top"><div class="rb-no" style="background:#43a047">✓</div><div class="rb-main"><div class="rb-nm">全部 ${n} 站逛完了！</div>
+      <div class="rb-sub">${RT.end ? '前往' + ENTR[RT.end.slice(1)].label + '約 ' + RT.legs[n].m + ' m' : '辛苦了'}</div></div></div>
+      <div class="rb-btns"><button data-r="prev">◀ 上一站</button><button data-r="list">📋 清單</button><button data-r="close">結束路線</button></div>`;
+  } else {
+    const id = RT.stops[cur], b = BY[id], its = itemsOf(id).filter(i => !i.bought);
+    const sum = its.reduce((s, i) => s + i.price * i.qty, 0);
+    const remain = RT.legs.slice(cur).reduce((s, l) => s + l.m, 0);
+    bar.innerHTML = `<div class="rb-top"><div class="rb-no">${cur + 1}</div><div class="rb-main" data-r="open">
+        <div class="rb-nm">${b.booth}　${esc(b.name)}</div>
+        <div class="rb-sub">第 ${cur + 1}/${n} 站${its.length ? ` · 想買 ${its.length} 件 ${money(sum)}` : ''} · 走過去約 ${RT.legs[cur].m} m · 剩餘全程約 ${remain} m（步行 ${Math.max(1, Math.round(remain / 50))} 分）</div></div></div>
+      <div class="rb-btns"><button data-r="prev" ${cur ? '' : 'disabled'}>◀</button><button data-r="list">📋</button><button data-r="next">▶</button><button class="go" data-r="arrive">✓ 到了，下一站</button></div>`;
+  }
+  bar.hidden = false;
+}
+function routeFocus() {
+  if (!RT) return;
+  const cur = S.route.cur, id = RT.stops[Math.min(cur, RT.stops.length - 1)];
+  const c = CELL[id]; if (!c) return;
+  // 目前這段路線整段放進畫面
+  const leg = RT.legs[Math.min(cur, RT.legs.length - 1)];
+  const xs = leg.pts.map(p => p[0]).concat(c.bx[0], c.bx[2]), ys = leg.pts.map(p => p[1]).concat(c.bx[1], c.bx[3]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = vw(), H = vh() - 130;
+  V.s = Math.min(2.2, Math.max(minS(), Math.min(W / (x1 - x0 + 160), H / (y1 - y0 + 160))));
+  V.x = (x0 + x1) / 2 - W / V.s / 2; V.y = (y0 + y1) / 2 - H / V.s / 2; clampView(); applyView();
+  selBooth = id; renderPins(); renderRoute();
+}
+$('#routeBar').addEventListener('click', e => {
+  const t = e.target.closest('[data-r]'); if (!t || !RT) return;
+  const act = t.dataset.r, n = RT.stops.length;
+  if (act === 'open') openSheet(RT.stops[S.route.cur]);
+  else if (act === 'prev') { S.route.cur = Math.max(0, S.route.cur - 1); save(); routeFocus(); }
+  else if (act === 'next') { S.route.cur = Math.min(n, S.route.cur + 1); save(); routeFocus(); }
+  else if (act === 'arrive') { const id = RT.stops[S.route.cur]; if (!S.visited[id]) toggleVisited(id); S.route.cur++; save(); routeFocus(); toast(S.route.cur >= n ? '全部逛完 🎉' : '已標記已逛，前往下一站'); }
+  else if (act === 'list') openRouteList();
+  else if (act === 'close') clearRoute();
+});
+function clearRoute() { RT = null; delete S.route; save(); renderRoute(); toast('已結束路線'); }
+function openRouteList() {
+  if (!RT) return;
+  sheetBooth = null;
+  const cur = S.route.cur;
+  $('#sheetBody').innerHTML = `<div class="s-sec"><h4>🧭 逛展路線 · ${RT.stops.length} 站 · 約 ${RT.total} m</h4><button class="btn sm" data-rl="edit">重新規劃</button></div>
+    <div class="rlist">` + `<div class="item"><div class="num" style="background:#fff;color:#1f4fa3;border:2px solid #1f4fa3">起</div><div class="info"><div class="nm">${RT.start.startsWith('@') ? ENTR[RT.start.slice(1)].label : RT.start + ' ' + esc(BY[RT.start].name)}</div></div></div>` +
+    RT.stops.map((id, i) => { const b = BY[id], its = itemsOf(id).filter(x => !x.bought);
+      return `<div class="item" data-rl="go" data-i="${i}"><div class="num ${i < cur ? 'done' : i === cur ? 'cur' : ''}">${i + 1}</div><div class="info"><div class="nm">${b.booth}　${esc(b.name)}</div>
+        <div class="pr">走 ${RT.legs[i].m} m${its.length ? ' · 想買 ' + its.map(x => esc(x.name)).join('、') : ''}${S.visited[id] ? ' · ✓ 已逛' : ''}</div></div></div>`; }).join('') +
+    (RT.end ? `<div class="item"><div class="num" style="background:#fff;color:#1f4fa3;border:2px solid #1f4fa3">終</div><div class="info"><div class="nm">${ENTR[RT.end.slice(1)].label}</div><div class="pr">走 ${RT.legs[RT.stops.length].m} m</div></div></div>` : '') + '</div>';
+  $('#sheet').classList.add('show'); $('#sheetBg').classList.add('show');
+}
+$('#sheetBody').addEventListener('click', e => {
+  const t = e.target.closest('[data-rl]'); if (!t) return;
+  e.stopImmediatePropagation();
+  if (t.dataset.rl === 'go') { S.route.cur = +t.dataset.i; save(); closeSheet(); show('map'); requestAnimationFrame(routeFocus); }
+  else if (t.dataset.rl === 'edit') { closeSheet(); openRouteModal(); }
+}, true);
+function openRouteModal() {
+  const o = (S.route && S.route.opts) || {buy: true, fav: false, skipVisited: true, start: 'entrance', end: 'exit'};
+  $('#rIncBuy').checked = o.buy; $('#rIncFav').checked = o.fav; $('#rSkipVisited').checked = o.skipVisited !== false;
+  const sel = selBooth && BY[selBooth];
+  $('#rStartSelWrap').hidden = !sel; if (sel) $('#rSelName').textContent = `${sel.booth} ${sel.name}`;
+  const st = o.start === 'sel' && !sel ? 'entrance' : o.start;
+  $$('input[name=rStart]').forEach(r => r.checked = r.value === st);
+  $$('input[name=rEnd]').forEach(r => r.checked = r.value === o.end);
+  $('#rClear').hidden = !RT;
+  updateRouteCounts(); $('#routeModal').hidden = false;
+}
+function readRouteOpts() {
+  return {buy: $('#rIncBuy').checked, fav: $('#rIncFav').checked, skipVisited: $('#rSkipVisited').checked,
+    start: $$('input[name=rStart]').find(r => r.checked).value, startBooth: selBooth, end: $$('input[name=rEnd]').find(r => r.checked).value};
+}
+function updateRouteCounts() {
+  const o = readRouteOpts();
+  $('#rCntBuy').textContent = `（${routeTargets({...o, buy: true, fav: false}).length} 攤）`;
+  $('#rCntFav').textContent = `（${routeTargets({...o, buy: false, fav: true}).length} 攤）`;
+  const n = routeTargets(o).length;
+  $('#rMsg').textContent = n ? `共 ${n} 個攤位要去。` : '目前沒有符合條件的攤位：先在攤位頁按「＋ 新增商品」或收藏。';
+  $('#rGo').disabled = !n;
+}
+$('#routeModal').addEventListener('change', updateRouteCounts);
+$('#rCancel').onclick = () => { $('#routeModal').hidden = true; };
+$('#rClear').onclick = () => { $('#routeModal').hidden = true; clearRoute(); };
+$('#rGo').onclick = () => {
+  const o = readRouteOpts(); $('#rMsg').textContent = '計算中…';
+  setTimeout(() => {
+    const t0 = performance.now(); const ok = makeRoute(o);
+    $('#routeModal').hidden = true;
+    if (!ok) return toast('沒有要去的攤位');
+    show('map'); requestAnimationFrame(() => { routeFocus(); toast(`已排好 ${RT.stops.length} 站，全程約 ${RT.total} m`); });
+    console.log('route ms', Math.round(performance.now() - t0));
+  }, 30);
+};
+$('#routeBtn').onclick = () => openRouteModal();
+window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG};
+$('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */
 let listF = 'all';
@@ -445,7 +726,7 @@ function handleItemClick(e) {
   return false;
 }
 function refreshAll() {
-  renderPins(); updateBadge();
+  renderPins(); updateBadge(); if (typeof renderRouteBar === 'function') renderRouteBar();
   if (sheetBooth) renderSheet();
   if (curView === 'cart') renderCart();
   if (curView === 'list') renderList();
@@ -609,6 +890,6 @@ $('#btnOffline').onclick = async () => {
 /* ---------- 啟動 ---------- */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
 updateBadge();
-requestAnimationFrame(layoutMap);
+requestAnimationFrame(() => { layoutMap(); if (S.route) { restoreRoute(); renderRoute(); } });
 const hb = new URLSearchParams(location.search).get('b'); if (hb && BY[hb.toUpperCase()]) setTimeout(() => gotoBooth(hb.toUpperCase()), 300);
 })();
