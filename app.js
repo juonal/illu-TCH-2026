@@ -102,16 +102,21 @@ for (const [id, rs] of Object.entries(LAY.cells)) {
     cx: (big[0] + big[2]) / 2, cy: (big[1] + big[3]) / 2, bx: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]};
 }
 const lum = hex => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)); };
-const cw = ch => /[\u0000-\u024f]/.test(ch) ? 0.56 : 1; // 粗估字寬（em）
-function wrap(text, maxEm, lines) {
-  const out = []; let cur = '', w = 0;
+// 用實際字型量字寬（另留 10% 給 iOS 字型差異），斷行不會超出格子
+const _mctx = document.createElement('canvas').getContext('2d');
+_mctx.font = '10px -apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+const tw = s => _mctx.measureText(s).width * 1.1;
+function wrap(text, maxW, lines) {
+  if (maxW < 12 || lines < 1) return [];
+  const out = []; let cur = '';
   for (const ch of text) {
-    const c = cw(ch);
-    if (w + c > maxEm) { out.push(cur); cur = ''; w = 0; if (out.length === lines) break; }
-    cur += ch; w += c;
+    if (cur && tw(cur + ch) > maxW) { out.push(cur.trimEnd()); cur = ''; if (out.length === lines) break; }
+    if (!(cur === '' && ch === ' ')) cur += ch;
   }
   if (out.length < lines && cur) out.push(cur);
-  if (out.length === lines && out.join('').length < [...text].length) out[lines - 1] = out[lines - 1].slice(0, -1) + '…';
+  if (out.join('').replace(/\s/g, '').length < text.replace(/\s/g, '').length) {
+    let l = out[out.length - 1] || ''; while (l && tw(l + '…') > maxW) l = l.slice(0, -1); out[out.length - 1] = l + '…';
+  }
   return out;
 }
 function buildMap() {
@@ -157,17 +162,23 @@ function buildMap() {
     if (vert) g += `<text class="no" x="${c.cx}" y="${c.cy}" fill="${tc}" transform="rotate(-90 ${c.cx} ${c.cy})">${b.booth}</text>`;
     else g += `<text class="no v0" x="${c.cx}" y="${c.cy}" fill="${tc}">${b.booth}</text>`;
     if (!vert) {
-      const pad = 4, icon = b.img ? Math.max(0, Math.min(c.h - 22, c.w * 0.45, 70)) : 0;
-      c.icon = icon ? {x: icon + 50 < c.w ? c.x + pad : c.cx - icon / 2, y: c.y + 18, s: icon} : null;
-      // v1：攤位號（上方置中）+ icon；v2：再加品牌名
+      // 版面：上方置中攤位號；下方左側 icon 格（無圖示的攤位放名稱縮寫），右側品牌名
+      const pad = 4, top = c.y + 18, bodyH = c.h - 21;
+      const slot = Math.max(0, Math.min(bodyH, c.w * 0.45, 70));
+      c.slot = slot >= 14 ? {x: c.x + pad, y: top, s: slot} : null;
+      c.icon = c.slot && b.img ? c.slot : null;
       g += `<text class="s v1" x="${c.cx}" y="${c.y + 9.5}" fill="${tc}">${b.booth}</text>`;
-      if (!icon) {
-        const lines = wrap(b.name, (c.w - 8) / 10, Math.max(1, Math.floor((c.h - 20) / 12)));
-        g += lines.map((l, i) => `<text class="nm v1" x="${c.x + pad}" y="${c.y + 18 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
-      } else if (icon + 50 < c.w || c.w - icon - pad * 3 > 18) {
-        const avail = c.w - icon - pad * 3;
-        const lines = wrap(b.name, avail / 10, Math.max(1, Math.floor((c.h - 20) / 12)));
-        g += lines.map((l, i) => `<text class="nm v2" x="${c.x + pad * 2 + icon}" y="${c.y + 18 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
+      const nLines = Math.max(1, Math.floor(bodyH / 12));
+      if (!c.slot) {
+        g += wrap(b.name, c.w - pad * 2, nLines).map((l, i) => `<text class="nm v1" x="${c.x + pad}" y="${top + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
+      } else {
+        if (!b.img) {
+          const ini = [...b.name.replace(/\s/g, '')].slice(0, 2).join('');
+          g += `<rect class="tile v1" x="${c.slot.x}" y="${top}" width="${slot}" height="${slot}" rx="${slot * .18}"/>` +
+               `<text class="tilet v1" x="${c.slot.x + slot * .08}" y="${top + slot * .64}" font-size="${Math.min(slot * .24, 12)}">${esc(ini)}</text>`;
+        }
+        const nx = c.x + pad * 2 + slot, avail = c.x + c.w - 3 - nx;
+        if (avail >= 20) g += wrap(b.name, avail, nLines).map((l, i) => `<text class="nm ${b.img ? 'v2' : 'v1'}" x="${nx}" y="${top + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
       }
     }
     h += g + '</g>';
@@ -247,15 +258,30 @@ function renderPins() {
     el.classList.toggle('v', !!S.visited[id]); el.classList.toggle('f', !!S.fav[id]);
     if (!n && !S.fav[id] && !S.visited[id]) continue;
     const c = CELL[id], [x0, y0, x1, y1] = c.bx, ch = y1 - y0, cw = x1 - x0;
-    // 依縮放維持手機上可辨識的大小，但不超過格子比例
-    // 徽章跨在格子上／下緣：半徑 ≤ 13 時不會碰到自己或上方鄰格的攤位號（文字離邊線 13.5 以上）
-    // 全覽（字已讀不清）時才放大，方便一眼找到
-    const r = V.s < 0.45 ? Math.min(20, 7 / V.s, cw * .3) : Math.min(13, cw * .2, Math.max(8, 6.5 / V.s));
-    const ty = y0 + r * .15, inset = r + 2;
-    if (S.fav[id]) h += badge(x0 + inset, ty, r, '#14213d', `<polygon points="${starPts(x0 + inset, ty, r * .66)}" fill="#fcdc0c"/>`);
-    if (n) h += badge(x1 - inset, ty, r, '#ef6a8f', `<text x="${x1 - inset}" y="${ty + r * .05}" font-size="${r * (n > 9 ? .95 : 1.18)}">${n}</text>`);
-    if (S.visited[id]) { const rv = r * .85, by = y1 - rv * .15;
-      h += badge(x1 - rv - 2, by, rv, '#5f6b7a', `<text x="${x1 - rv - 2}" y="${by + rv * .05}" font-size="${rv * 1.15}">✓</text>`); }
+    const fav = !!S.fav[id], vis = !!S.visited[id];
+    const favB = (x, y, r) => badge(x, y, r, '#14213d', `<polygon points="${starPts(x, y, r * .66)}" fill="#fcdc0c"/>`);
+    const buyB = (x, y, r) => badge(x, y, r, '#ef6a8f', `<text x="${x}" y="${y + r * .05}" font-size="${r * (n > 9 ? .95 : 1.18)}">${n}</text>`);
+    const visB = (x, y, r) => badge(x, y, r, '#5f6b7a', `<text x="${x}" y="${y + r * .05}" font-size="${r * 1.15}">✓</text>`);
+    if (lod >= 1 && c.slot) {
+      // 放大：徽章貼在 icon 格的角落（像 App 圖示的通知徽章），icon 格內沒有文字
+      const sl = c.slot, r = Math.min(11, sl.s / 4.4);
+      if (fav) h += favB(sl.x + r, sl.y + r, r);
+      if (n) h += buyB(sl.x + sl.s - r, sl.y + r, r);
+      if (vis) h += visB(sl.x + sl.s - r * .85, sl.y + sl.s - r * .85, r * .85);
+    } else if (lod >= 1) {
+      // 直式攤位（A-14xx）：攤位號旋轉置中，徽章放在上下兩端
+      const r = Math.min(11, cw * .32), x = (x0 + x1) / 2;
+      if (fav) h += favB(x, y0 + r + 3, r);
+      if (n) h += buyB(x, y1 - r - 3, r);
+      if (vis) h += visB(x, y1 - (n ? 3 * r + 6 : r + 3), r * .85);
+    } else {
+      // 全覽：攤位號讀得到時（約 0.41 倍以上）徽章壓在格線上、半徑 ≤ 9（含白環約 11），不碰本格與鄰格攤位號；讀不到時放大方便找
+      const readable = V.s >= 0.41;
+      const r = readable ? Math.min(9, cw * .2) : Math.min(20, 7 / V.s, cw * .3), k = r + 2;
+      if (fav) h += favB(x0 + k, y0, r);
+      if (n) h += buyB(x1 - k, y0, r);
+      if (vis) h += visB(x1 - k, y1, r * .85);
+    }
   }
   gStatus.innerHTML = h;
 }
@@ -648,7 +674,7 @@ $('#rGo').onclick = () => {
   }, 30);
 };
 $('#routeBtn').onclick = () => openRouteModal();
-if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth}; // 僅 ?debug 時供測試
+if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth, view: (s, x, y) => { V.s = s; V.x = x; V.y = y; applyView(); settle(); }}; // 僅 ?debug 時供測試
 $('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */

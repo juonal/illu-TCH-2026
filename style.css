@@ -322,3 +322,5 @@ body{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.55) 0 1
 .lgb.fav{background:#14213d;color:#fcdc0c;font-size:10px}.lgb.buy{background:#ef6a8f}.lgb.done{background:#5f6b7a}
 .map-legend{flex-wrap:nowrap;gap:7px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .map-legend::-webkit-scrollbar{display:none}
+.tile{fill:rgba(255,255,255,.75);stroke:rgba(20,33,61,.25);stroke-width:1.5}
+.cell .tilet{fill:#14213d;font-weight:900;text-anchor:start;dominant-baseline:central;pointer-events:none}
