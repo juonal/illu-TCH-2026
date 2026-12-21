@@ -124,6 +124,11 @@ function buildMap() {
     for (const r of V0.areas) { const cx = (r.x + r.x1) / 2, cy = (r.y + r.y1) / 2, chars = [...r.label], step = 44;
       v += `<g class="varea ${r.k}"><rect x="${r.x}" y="${r.y}" width="${r.x1 - r.x}" height="${r.y1 - r.y}" rx="14"/>` +
         chars.map((ch, i) => `<text x="${cx}" y="${cy - step * (chars.length - 1) / 2 + i * step}" font-size="38">${esc(ch)}</text>`).join('') + '</g>'; }
+    for (const r of V0.roads || []) v += r.v
+      ? `<text class="vroad" x="${r.x}" y="${r.y}" font-size="46" transform="rotate(90 ${r.x} ${r.y})">${esc(r.t)}</text>`
+      : `<text class="vroad" x="${r.x}" y="${r.y}" font-size="46">${esc(r.t)}</text>`;
+    if (V0.north) { const [nx, ny] = V0.north;
+      v += `<g class="vnorth"><circle cx="${nx}" cy="${ny}" r="52"/><path d="M${nx} ${ny + 40}l-20 -44h40z"/><text x="${nx}" y="${ny - 22}" font-size="34">N</text></g>`; }
     $('#gVenue').innerHTML = v;
   }
   h = '';
