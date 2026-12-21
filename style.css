@@ -95,7 +95,7 @@ main{flex:1;min-height:0;position:relative}
 /* sheet */
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
 .sheet-bg.show{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:#fff;border-radius:18px 18px 0 0;max-height:82dvh;max-height:82vh;transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column;box-shadow:0 -4px 20px rgba(0,0,0,.15);max-width:640px;margin:0 auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:#fff;border-radius:18px 18px 0 0;max-height:82vh;max-height:82dvh;transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column;box-shadow:0 -4px 20px rgba(0,0,0,.15);max-width:640px;margin:0 auto}
 .sheet.show{transform:none}
 .grip{width:40px;height:5px;border-radius:3px;background:#d4dae2;margin:8px auto 2px;flex:none}
 .sheet-body{overflow-y:auto;padding:6px 16px calc(16px + var(--safe-b))}
@@ -156,7 +156,7 @@ main{flex:1;min-height:0;position:relative}
 /* modal */
 .modal{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center}
 .modal[hidden]{display:none}
-.modal-card{background:#fff;width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + var(--safe-b));max-height:92dvh;max-height:92vh;overflow-y:auto}
+.modal-card{background:#fff;width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + var(--safe-b));max-height:92vh;max-height:92dvh;overflow-y:auto}
 .modal-card h3{margin:0 0 10px}
 .modal-card label{display:block;font-size:13px;color:var(--muted);margin:8px 0}
 .modal-card label input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--ink);-webkit-appearance:none;background:#fff}
@@ -288,8 +288,7 @@ body{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.55) 0 1
 /* 路線：白色描邊＋主題藍；目前這段為粉紅流動虛線；站點是貼紙 */
 .rcase{fill:none;stroke:#fff;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .rcase.done{stroke-opacity:.6}
-.rpath{fill:none;stroke:var(--blue);stroke-opacity:.9;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:1 9}
-.rpath{stroke-dasharray:none}
+.rpath{fill:none;stroke:var(--blue);stroke-opacity:.9;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .rpath.done{stroke:#9fb0bd;stroke-opacity:.7}
 .rpath.cur{stroke:var(--pink);stroke-opacity:1;stroke-dasharray:12 9;animation:rdash 1s linear infinite}
 .rstop .sh{fill:var(--ink)}

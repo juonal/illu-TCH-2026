@@ -291,7 +291,7 @@ function settle() {
   if (h) gIcons.insertAdjacentHTML('beforeend', h);
 }
 // 觸控：拖曳 / 雙指縮放 / 點擊 / 雙擊
-const ptrs = new Map(); let gesture = null, lastTap = 0;
+const ptrs = new Map(); let gesture = null, lastTap = 0, tapT;
 const rel = e => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 vp.addEventListener('pointerdown', e => {
   if (e.target.closest('.map-tools, .route-bar, .map-legend')) return;
@@ -316,15 +316,17 @@ const endPtr = e => {
   ptrs.delete(e.pointerId);
   if (gesture && gesture.type === 'pan' && !gesture.moved && e.type === 'pointerup' && Date.now() - gesture.t < 500) {
     const now = Date.now(), [x, y] = rel(e);
-    if (now - lastTap < 280) { zoomAt(V.s < 1.4 ? 2 : 0.5, x, y); lastTap = 0; }
+    if (now - lastTap < 280) { clearTimeout(tapT); zoomAt(V.s < 1.4 ? 2 : 0.5, x, y); lastTap = 0; }
     else {
-      lastTap = now;
+      lastTap = now; clearTimeout(tapT);
+      tapT = setTimeout(() => {
       const ux = V.x + x / V.s, uy = V.y + y / V.s, tol = 14 / V.s;
       let hit = null;
       for (const [id, c] of Object.entries(CELL)) if (c.rects.some(r => ux >= r[0] - tol && ux <= r[2] + tol && uy >= r[1] - tol && uy <= r[3] + tol)) {
         if (!hit || c.rects.some(r => ux >= r[0] && ux <= r[2] && uy >= r[1] && uy <= r[3])) hit = id;
       }
       if (hit) { selBooth = hit; renderPins(); openSheet(hit); }
+      }, 260);
     }
   }
   if (ptrs.size === 1) { const [p] = [...ptrs.values()]; gesture = {type: 'pan', sx: p[0], sy: p[1], vx: V.x, vy: V.y, moved: true, t: 0}; }
@@ -487,6 +489,7 @@ function makeRoute(o) {
   if (!stops.length) return false;
   const start = o.start === 'sel' && o.startBooth && CELL[o.startBooth] ? o.startBooth : '@' + (o.start === 'exit' ? 'exit' : 'entrance');
   const list = stops.filter(s => s !== start);
+  if (!list.length) return false; // 只剩起點那一攤，不需要路線
   const end = o.end === 'none' ? null : '@' + o.end;
   const r = planRoute(list, start, end);
   RT = {...r, start, end};
@@ -513,6 +516,8 @@ const nodeXY = k => k.startsWith('@') ? ENTR[k.slice(1)] : {x: CELL[k].cx, y: CE
 function renderRoute() {
   const g = $('#gRoute');
   vp.classList.toggle('route-on', !!RT); $('#routeBtn').classList.toggle('on', !!RT);
+  if (RT && (!S.route || !RT.stops.length)) RT = null;
+  vp.classList.toggle('route-on', !!RT); $('#routeBtn').classList.toggle('on', !!RT);
   if (!RT) { g.innerHTML = ''; $('#routeBar').hidden = true; return; }
   const cur = S.route.cur; let h = '';
   RT.legs.forEach((l, i) => {
@@ -534,7 +539,7 @@ function renderRoute() {
   renderRouteBar();
 }
 function renderRouteBar() {
-  const bar = $('#routeBar'); if (!RT) { bar.hidden = true; return; }
+  const bar = $('#routeBar'); if (!RT || !S.route || !RT.stops.length) { bar.hidden = true; return; }
   const n = RT.stops.length, cur = S.route.cur;
   if (cur >= n) {
     bar.innerHTML = `<div class="rb-top"><div class="rb-no" style="background:#43a047">✓</div><div class="rb-main"><div class="rb-nm">全部 ${n} 站逛完了！</div>
@@ -624,13 +629,13 @@ $('#rGo').onclick = () => {
   setTimeout(() => {
     const t0 = performance.now(); const ok = makeRoute(o);
     $('#routeModal').hidden = true;
-    if (!ok) return toast('沒有要去的攤位');
+    if (!ok) return toast(o.start === 'sel' ? '除了你所在的攤位，沒有其他要去的攤位' : '沒有要去的攤位');
     show('map'); requestAnimationFrame(() => { routeFocus(); toast(`已排好 ${RT.stops.length} 站，全程約 ${RT.total} m`); });
     console.log('route ms', Math.round(performance.now() - t0));
   }, 30);
 };
 $('#routeBtn').onclick = () => openRouteModal();
-window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG}; // 測試用
+if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth}; // 僅 ?debug 時供測試
 $('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */
@@ -645,7 +650,7 @@ function renderList() {
     if (listF === 'fav' && !S.fav[b.booth]) return false;
     if (listF === 'buy' && !itemsOf(b.booth).length) return false;
     if (listF === 'todo' && S.visited[b.booth]) return false;
-    if (q && !(norm(b.name).includes(q) || norm(b.booth).includes(q) || norm(b.booth).replace(/^([abc])/, '$1') === q)) return false;
+    if (q && !(norm(b.name).includes(q) || norm(b.booth).includes(q))) return false;
     return true;
   });
   $('#listCount').textContent = `${res.length} 個攤位` + (listF === 'fav' || listF === 'buy' ? '（依攤位順序，可當逛展路線）' : '');
@@ -746,14 +751,17 @@ async function openItem(it, booth) {
   setPrev(editing.photo ? await photoURL(editing.id) : null);
   $('#itemModal').hidden = false;
 }
-function setPrev(u) { $('#photoPrev').hidden = !u; if (u) $('#photoPrev').src = u; $('#photoPh').hidden = !!u; $('#photoClear').hidden = !u; }
+let prevBlobURL = null;
+function setPrev(u, owned) {
+  if (prevBlobURL && prevBlobURL !== u) { URL.revokeObjectURL(prevBlobURL); prevBlobURL = null; }
+  if (owned) prevBlobURL = u; $('#photoPrev').hidden = !u; if (u) $('#photoPrev').src = u; $('#photoPh').hidden = !!u; $('#photoClear').hidden = !u; }
 $('#photoInput').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { pendingPhoto = await compress(f); setPrev(URL.createObjectURL(pendingPhoto)); } catch (err) { toast(err.message); }
+  try { pendingPhoto = await compress(f); setPrev(URL.createObjectURL(pendingPhoto), true); } catch (err) { toast(err.message); }
 });
 $('#photoClear').onclick = () => { pendingPhoto = null; setPrev(null); };
 $('.stepper').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const q = $('#fQty'); q.value = Math.max(1, (parseInt(q.value) || 1) + +b.dataset.d); });
-$('#itemCancel').onclick = () => { $('#itemModal').hidden = true; };
+$('#itemCancel').onclick = () => { $('#itemModal').hidden = true; setPrev(null); };
 $('#itemForm').addEventListener('submit', async e => {
   e.preventDefault();
   const it = editing; const isNew = it.isNew; delete it.isNew;
@@ -766,13 +774,13 @@ $('#itemForm').addEventListener('submit', async e => {
     else if (pendingPhoto === null && it.photo) { await DB.del(it.id); dropURL(it.id); it.photo = false; }
   } catch (err) { toast('照片儲存失敗'); }
   if (isNew) S.items.push(it); else S.items[S.items.findIndex(i => i.id === it.id)] = it;
-  save(); $('#itemModal').hidden = true; refreshAll(); toast('已儲存');
+  save(); $('#itemModal').hidden = true; setPrev(null); refreshAll(); toast('已儲存');
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 });
 $('#itemDel').onclick = async () => {
   if (!confirm('刪除這個商品？')) return;
   const id = editing.id; S.items = S.items.filter(i => i.id !== id);
-  await DB.del(id).catch(() => {}); dropURL(id); save(); $('#itemModal').hidden = true; refreshAll();
+  await DB.del(id).catch(() => {}); dropURL(id); save(); $('#itemModal').hidden = true; setPrev(null); refreshAll();
 };
 
 /* ---------- 照片檢視 ---------- */
@@ -847,7 +855,7 @@ $('#fileImport').addEventListener('change', async e => {
   try {
     const d = JSON.parse(await f.text()); if (d.app !== 'it26' || !d.state) throw new Error();
     const replace = confirm('按「確定」以備份取代目前資料；按「取消」則合併（保留兩邊的記錄）。');
-    if (replace) { await DB.clear(); urlCache.forEach((u, k) => dropURL(k)); S = {fav:{}, visited:{}, items:[], budget:0}; }
+    if (replace) { await DB.clear(); urlCache.forEach((u, k) => dropURL(k)); S = {fav:{}, visited:{}, items:[], budget:0}; RT = null; renderRoute(); }
     Object.assign(S.fav, d.state.fav || {}); Object.assign(S.visited, d.state.visited || {});
     if (d.state.budget) S.budget = d.state.budget;
     const have = new Set(S.items.map(i => i.id));
@@ -871,13 +879,13 @@ async function renderMore() {
 }
 $('#btnReset').onclick = async () => {
   if (!confirm('確定清除所有收藏、已逛與購物清單（含照片）？此動作無法復原，建議先匯出備份。')) return;
-  S = {fav:{}, visited:{}, items:[], budget:0}; save(); await DB.clear().catch(() => {}); urlCache.forEach((u, k) => dropURL(k));
+  S = {fav:{}, visited:{}, items:[], budget:0}; save(); RT = null; renderRoute(); await DB.clear().catch(() => {}); urlCache.forEach((u, k) => dropURL(k));
   refreshAll(); renderMore(); toast('已清除');
 };
 $('#btnOffline').onclick = async () => {
   if (!('caches' in window)) return toast('此瀏覽器不支援離線快取');
-  const urls = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'data/layout.js',
-    ...BOOTHS.filter(b => b.img && !/^https?:/.test(b.img)).map(b => b.img)];
+  // 程式與資料由 Service Worker 依版本快取（it26-core-vN），這裡只存品牌圖示
+  const urls = BOOTHS.filter(b => b.img && !/^https?:/.test(b.img)).map(b => b.img);
   const c = await caches.open('it26-runtime'); const pg = $('#offProg'); pg.hidden = false; let done = 0, fail = 0;
   const q = urls.slice();
   const worker = async () => { while (q.length) { const u = q.shift();
