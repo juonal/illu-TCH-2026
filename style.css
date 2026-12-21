@@ -57,8 +57,6 @@ main{flex:1;min-height:0;position:relative}
 .lod0 .v1,.lod0 .v2,.lod1 .v0,.lod1 .v2,.lod2 .v0{display:none}
 .cell.v rect.bg{opacity:.4}
 .cell.f rect.bg{stroke:#f5b400;stroke-width:5}
-.dog{stroke:#fff;stroke-width:2;stroke-linejoin:round;pointer-events:none}.dogt{fill:#fff;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
-#mapSvg.lod0 .dogt{display:none}
 .sel{fill:none;stroke:#e84a7a;animation:selp 1.2s ease-in-out infinite}
 @keyframes selp{50%{stroke-opacity:.25}}
 .ztext{fill:#1f4fa3;font-weight:800;text-anchor:middle;dominant-baseline:central}
@@ -312,13 +310,15 @@ body{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.55) 0 1
 .toast{bottom:auto;top:calc(var(--safe-t) + 118px);transform:translateX(-50%) translateY(-12px)}
 .toast.show{transform:translateX(-50%)}
 
-/* 收藏／想買／已逛標記：顏色依格子底色自動調整 */
-.dog{stroke:var(--ink);stroke-linejoin:round;pointer-events:none}
-.dogt{font-weight:900;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(20,33,61,.35);stroke-width:.6px}
-.fhalo,.fhalo-o{fill:none;pointer-events:none;vector-effect:non-scaling-stroke}
-.fhalo-o{stroke:#14213d;stroke-width:5.5px}.fhalo{stroke-width:3px}
+
+/* 狀態徽章：固定語意色＋白環＋深框；全覽也顯示 */
+.pin-badge{pointer-events:none}
+.pin-badge text{fill:#fff;font-weight:900;text-anchor:middle;dominant-baseline:central}
 .cell.f rect.bg{stroke:#fff;stroke-width:3}
-.lg.fav{background:#fcdc0c!important;border:1.5px solid var(--ink)}
-.lg.buy{background:#ef6a8f!important;border:1.5px solid var(--ink)}
-.lg.done{background:#5d6775!important;border:1.5px solid var(--ink)}
-.legend-note{font-size:10px;font-weight:600;color:#5d6b80;flex-basis:100%}
+.sel-bg{fill:none;stroke:#fff;pointer-events:none}
+.sel{fill:none;stroke:var(--blue);pointer-events:none;animation:selp 1.2s ease-in-out infinite}
+/* 圖例：一行膠囊，用和地圖一樣的徽章 */
+.lgb{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1.5px solid var(--ink);box-shadow:0 0 0 1.5px #fff;margin-right:3px;font-size:9px;font-weight:900;color:#fff;vertical-align:-3px}
+.lgb.fav{background:#14213d;color:#fcdc0c;font-size:10px}.lgb.buy{background:#ef6a8f}.lgb.done{background:#5f6b7a}
+.map-legend{flex-wrap:nowrap;gap:7px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.map-legend::-webkit-scrollbar{display:none}
