@@ -602,7 +602,7 @@ $('#btnOffline').onclick = async () => {
 };
 
 /* ---------- 啟動 ---------- */
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
 updateBadge();
 requestAnimationFrame(layoutMap);
 const hb = new URLSearchParams(location.search).get('b'); if (hb && BY[hb.toUpperCase()]) setTimeout(() => gotoBooth(hb.toUpperCase()), 300);
