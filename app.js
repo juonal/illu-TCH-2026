@@ -118,6 +118,14 @@ function buildMap() {
   let h = '';
   for (const [x0, y0, x1, y1] of LAY.hall) h += `<rect class="hall" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="18"/>`;
   $('#gHall').innerHTML = h;
+  if (LAY.venue) {
+    const V0 = LAY.venue, o = V0.outline; let v = `<rect class="vout" x="${o[0]}" y="${o[1]}" width="${o[2] - o[0]}" height="${o[3] - o[1]}" rx="10"/>`;
+    for (const b of V0.bands) v += `<g class="vband"><rect x="${b.x}" y="${b.y}" width="${b.x1 - b.x}" height="${b.y1 - b.y}" rx="12" style="fill:#f6f1e1"/><text x="${b.lx || (b.x + b.x1) / 2}" y="${(b.y + b.y1) / 2}" font-size="40">${esc(b.label)}</text></g>`;
+    for (const r of V0.areas) { const cx = (r.x + r.x1) / 2, cy = (r.y + r.y1) / 2, chars = [...r.label], step = 44;
+      v += `<g class="varea ${r.k}"><rect x="${r.x}" y="${r.y}" width="${r.x1 - r.x}" height="${r.y1 - r.y}" rx="14"/>` +
+        chars.map((ch, i) => `<text x="${cx}" y="${cy - step * (chars.length - 1) / 2 + i * step}" font-size="38">${esc(ch)}</text>`).join('') + '</g>'; }
+    $('#gVenue').innerHTML = v;
+  }
   h = '';
   for (const m of LAY.marks) {
     if (m.icon) { h += `<g class="mk icon"><rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="14"/><use href="#i-${m.icon}" x="${m.x + 12}" y="${m.y + 12}" width="${m.w - 24}" height="${m.h - 24}"/></g>`; continue; }
@@ -170,15 +178,22 @@ function applyView() {
   const W = vw(), H = vh(); if (!W) return;
   svg.setAttribute('viewBox', `${V.x.toFixed(1)} ${V.y.toFixed(1)} ${(W / V.s).toFixed(1)} ${(H / V.s).toFixed(1)}`);
   const nl = V.s >= 1.6 ? 2 : V.s >= 0.7 ? 1 : 0;
-  if (nl !== lod) { lod = nl; svg.setAttribute('class', 'lod' + nl); }
+  applyLod(false, nl);
   scheduleSettle();
+}
+function applyLod(force, nl = lod) {
+  if (!force && nl === lod) return; lod = nl;
+  svg.setAttribute('class', 'lod' + nl + (showVenue() ? '' : ' novenue'));
 }
 function clampView() {
   const W = vw() / V.s, H = vh() / V.s, m = 120;
-  V.x = W >= LAY.w ? (LAY.w - W) / 2 : Math.min(LAY.w - W + m, Math.max(-m, V.x));
-  V.y = H >= LAY.h ? (LAY.h - H) / 2 : Math.min(LAY.h - H + m, Math.max(-m, V.y));
+  const [bx0, by0, bx1, by1] = bounds();
+  V.x = W >= bx1 - bx0 ? (bx0 + bx1 - W) / 2 : Math.min(bx1 - W + m, Math.max(bx0 - m, V.x));
+  V.y = H >= by1 - by0 ? (by0 + by1 - H) / 2 : Math.min(by1 - H + m, Math.max(by0 - m, V.y));
 }
-const minS = () => Math.min(vw() / LAY.w, vh() / LAY.h) * 0.9;
+const showVenue = () => localStorage.getItem('it26-venue') !== '0';
+const bounds = () => showVenue() && LAY.bx ? LAY.bx : [0, 0, LAY.w, LAY.h];
+const minS = () => { const [x0, y0, x1, y1] = bounds(); return Math.min(vw() / (x1 - x0), vh() / (y1 - y0)) * 0.9; };
 function zoomAt(f, sx, sy) {
   const ns = Math.min(4, Math.max(minS(), V.s * f));
   const ux = V.x + sx / V.s, uy = V.y + sy / V.s;
@@ -192,7 +207,7 @@ function fitBox([x0, y0, x1, y1]) {
 function setZone(z, noFit) {
   zone = z; localStorage.setItem('it26-zone', z);
   $$('#zoneSeg button').forEach(b => b.classList.toggle('on', b.dataset.z === z));
-  if (!noFit) fitBox(z === 'ALL' ? [0, 0, LAY.w, LAY.h] : LAY.zones[z]);
+  if (!noFit) fitBox(z === 'ALL' ? bounds() : LAY.zones[z]);
 }
 function centerOn(id, s = 1.7) {
   const c = CELL[id]; if (!c) return;
@@ -240,6 +255,14 @@ function renderPoi() {
   for (const [x, y] of LAY.stamps) {
     h += `<g class="stamp"><circle class="ring" cx="${x}" cy="${y}" r="${r * 1.12}"/><circle class="disc" cx="${x}" cy="${y}" r="${r}"/><use href="#i-stamp" x="${x - r * .62}" y="${y - r * .66}" width="${r * 1.24}" height="${r * 1.24}"/>`
       + (V.s >= 0.7 ? `<text x="${x}" y="${y + r * 1.2}" font-size="${Math.max(15, 11 / V.s)}" stroke-width="${Math.max(4, 3 / V.s)}">集章站</text>` : '') + '</g>';
+  }
+  if (LAY.venue) {
+    const VC = {wc: ['#3b8fd9', 'wc', '廁所'], acc: ['#2f4aa0', 'acc', '無障礙廁所'], fam: ['#43a047', 'fam', '親子廁所'], nurse: ['#e46aa0', 'nurse', '哺乳室'],
+      aid: ['#e53935', 'aid', '醫務室'], svc: ['#8d6e63', 'svc', '館方服務台']};
+    const t = Math.min(64, Math.max(44, 13 / V.s));
+    for (const p of LAY.venue.pts) { const [col, ic, lb] = VC[p.t];
+      h += `<g class="vpt"><rect class="tile" x="${p.x - t / 2}" y="${p.y - t / 2}" width="${t}" height="${t}" rx="${t * .2}" fill="${col}" stroke-width="${t * .08}"/><use href="#i-${ic}" x="${p.x - t * .36}" y="${p.y - t * .36}" width="${t * .72}" height="${t * .72}"/>`
+        + (V.s >= 0.7 ? `<text x="${p.x}" y="${p.y + t * .6}" font-size="${Math.max(15, 11 / V.s)}" fill="${col}" stroke-width="${Math.max(4, 3 / V.s)}">${lb}</text>` : '') + '</g>'; }
   }
   $('#gPoi').innerHTML = h;
 }
@@ -309,6 +332,9 @@ $('#zoomIn').onclick = () => zoomAt(1.6, vw() / 2, vh() / 2);
 $('#zoomOut').onclick = () => zoomAt(1 / 1.6, vw() / 2, vh() / 2);
 $('#zoomFit').onclick = () => setZone(zone);
 $('#zoneSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setZone(b.dataset.z); });
+$('#chkVenue').checked = showVenue();
+svg.classList.toggle('novenue', !showVenue());
+$('#chkVenue').addEventListener('change', e => { localStorage.setItem('it26-venue', e.target.checked ? '1' : '0'); applyLod(true); clampView(); applyView(); });
 let lastW = 0;
 function layoutMap() { if (!vw()) return; if (!lastW) { lastW = vw(); setZone(zone); } else { lastW = vw(); clampView(); applyView(); } }
 window.addEventListener('resize', () => { if (curView === 'map') layoutMap(); });

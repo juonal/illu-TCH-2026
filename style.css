@@ -185,3 +185,11 @@ main{flex:1;min-height:0;position:relative}
   .booth-list,.grp,.summary,.card,.cart-tools,.list-head,.count,#cartChips{max-width:680px;margin-left:auto;margin-right:auto}
   .booth-list{padding:0}
 }
+
+/* 場館設施圖層 */
+.vout{fill:#eef3f5;stroke:#c3d2d8;stroke-width:6;stroke-dasharray:24 14}
+.vband{fill:#f3efe0}.vband text,.varea text{fill:#7a6a3a;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.varea rect{fill:#fff4d6;stroke:#e5d39b;stroke-width:3}.varea.food rect{fill:#fde3e6;stroke:#f0b5bd}.varea.food text{fill:#b03a4b}
+.varea.store rect{fill:#eef1d0;stroke:#cdd18b}.varea.store text{fill:#6c7015}
+.vpt .tile{stroke:#fff}.vpt use{fill:#fff;color:#fff}.vpt text{font-weight:800;text-anchor:middle;dominant-baseline:hanging;paint-order:stroke;stroke:#fff}
+.novenue #gVenue,.novenue .vpt{display:none}
