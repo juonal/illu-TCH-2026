@@ -39,7 +39,7 @@ images/icon-*.png                ← 主畫面圖示
 4. 大約 1～2 分鐘後，開啟 `https://juonal.github.io/illustration-taichung-2026/`。
 
 ### 更新版本
-如果改了 `app.js`、`style.css` 或資料，請把 `sw.js` 第一行的 `it26-core-v3（下次改成 v4）` 改成 `v2`，避免手機一直讀到舊快取。
+如果改了 `app.js`、`style.css` 或資料，請把 `sw.js` 第二行的版本號（目前是 `it26-core-v3`）加 1，避免手機一直讀到舊快取。
 
 ## iPhone 使用建議
 - 進場前在 Wi-Fi 下打開網頁，到「更多」按一次「下載離線資料」。
