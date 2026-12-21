@@ -418,45 +418,46 @@ function planRoute(stops, startKey, endKey) {
   const runs = acc.map(a => dijkstra(a));
   const D = nodes.map((_, a) => nodes.map((_, b) => runs[a].dist[acc[b]]));
   const n = stops.length, last = endKey ? n + 1 : null;
-  // 最近鄰居法
-  let order = [0]; const left = new Set(stops.map((_, i) => i + 1));
-  while (left.size) { const cur = order[order.length - 1]; let bi = -1, bd = Infinity; for (const k of left) if (D[cur][k] < bd) { bd = D[cur][k]; bi = k; } if (bi < 0) bi = left.values().next().value; order.push(bi); left.delete(bi); }
-  if (last != null) order.push(last);
-  // 2-opt
   const cost = o => { let s = 0; for (let i = 1; i < o.length; i++) s += D[o[i - 1]][o[i]]; return s; };
-  const hi = last != null ? order.length - 2 : order.length - 1;
-  let improved = true, guard = 0;
-  while (improved && guard++ < 200) {
-    improved = false;
-    for (let i = 1; i < hi; i++) for (let k = i + 1; k <= hi; k++) {
-      const a = order[i - 1], b = order[i], c = order[k], d = order[k + 1];
-      const before = D[a][b] + (d != null ? D[c][d] : 0), after = D[a][c] + (d != null ? D[b][d] : 0);
-      if (after < before - 1e-6) { order = [...order.slice(0, i), ...order.slice(i, k + 1).reverse(), ...order.slice(k + 1)]; improved = true; }
-    }
-  }
-  // Or-opt：把單一站搬到更好的位置，和 2-opt 交替直到沒有改善
-  const lo = 1, hiIdx = () => last != null ? order.length - 2 : order.length - 1;
-  for (let round = 0; round < 30; round++) {
-    let moved = false;
-    for (let i = lo; i <= hiIdx(); i++) {
-      const base = cost(order), node = order[i];
-      const rest = [...order.slice(0, i), ...order.slice(i + 1)];
-      let best = base, bj = -1;
-      for (let j = 1; j <= (last != null ? rest.length - 1 : rest.length); j++) {
-        const cand = [...rest.slice(0, j), node, ...rest.slice(j)];
-        const c = cost(cand); if (c < best - 1e-6) { best = c; bj = j; }
+  const improve = init => {
+    let order = init.slice();
+    const hiIdx = () => last != null ? order.length - 2 : order.length - 1;
+    for (let round = 0; round < 40; round++) {
+      let moved = false;
+      // 2-opt：反轉一段
+      let imp = true, g2 = 0;
+      while (imp && g2++ < 200) { imp = false; const h2 = hiIdx();
+        for (let i = 1; i < h2; i++) for (let k = i + 1; k <= h2; k++) {
+          const a2 = order[i - 1], b2 = order[i], c2 = order[k], d2 = order[k + 1];
+          const before = D[a2][b2] + (d2 != null ? D[c2][d2] : 0), after = D[a2][c2] + (d2 != null ? D[b2][d2] : 0);
+          if (after < before - 1e-6) { order = [...order.slice(0, i), ...order.slice(i, k + 1).reverse(), ...order.slice(k + 1)]; imp = true; moved = true; }
+        } }
+      // Or-opt：搬移 1～3 站的一小段
+      for (let len = 1; len <= 3; len++) for (let i = 1; i + len - 1 <= hiIdx(); i++) {
+        const seg = order.slice(i, i + len), rest = [...order.slice(0, i), ...order.slice(i + len)];
+        let best = cost(order), bj = -1, rev = false;
+        for (let j = 1; j <= (last != null ? rest.length - 1 : rest.length); j++) for (const r of [false, true]) {
+          const sg = r ? [...seg].reverse() : seg; const c = cost([...rest.slice(0, j), ...sg, ...rest.slice(j)]);
+          if (c < best - 1e-6) { best = c; bj = j; rev = r; }
+        }
+        if (bj >= 0) { order = [...rest.slice(0, bj), ...(rev ? [...seg].reverse() : seg), ...rest.slice(bj)]; moved = true; }
       }
-      if (bj >= 0) { order = [...rest.slice(0, bj), node, ...rest.slice(bj)]; moved = true; }
+      if (!moved) break;
     }
-    let imp = true, g2 = 0;
-    while (imp && g2++ < 200) { imp = false; const h2 = hiIdx();
-      for (let i = 1; i < h2; i++) for (let k = i + 1; k <= h2; k++) {
-        const a2 = order[i - 1], b2 = order[i], c2 = order[k], d2 = order[k + 1];
-        const before = D[a2][b2] + (d2 != null ? D[c2][d2] : 0), after = D[a2][c2] + (d2 != null ? D[b2][d2] : 0);
-        if (after < before - 1e-6) { order = [...order.slice(0, i), ...order.slice(i, k + 1).reverse(), ...order.slice(k + 1)]; imp = true; moved = true; }
-      } }
-    if (!moved) break;
-  }
+    return order;
+  };
+  // 多個起始順序（最近鄰居法、從不同第一站出發、隨機）各自最佳化，取最短
+  const nn = first => { const o = [0]; const left = new Set(stops.map((_, i) => i + 1));
+    if (first) { o.push(first); left.delete(first); }
+    while (left.size) { const cur = o[o.length - 1]; let bi = -1, bd = Infinity; for (const k of left) if (D[cur][k] < bd) { bd = D[cur][k]; bi = k; } if (bi < 0) bi = left.values().next().value; o.push(bi); left.delete(bi); }
+    if (last != null) o.push(last); return o; };
+  let seed = n * 7919 + 13; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const inits = [nn(0)];
+  const byNear = stops.map((_, i) => i + 1).sort((x, y) => D[0][x] - D[0][y]);
+  for (const f of byNear.slice(1, n <= 40 ? 6 : 3)) inits.push(nn(f));
+  for (let t = 0; t < (n <= 40 ? 4 : 1); t++) { const mid = stops.map((_, i) => i + 1).sort(() => rnd() - 0.5); inits.push([0, ...mid, ...(last != null ? [last] : [])]); }
+  let order = null, bestC = Infinity;
+  for (const init of inits) { const o = improve(init); const c = cost(o); if (c < bestC - 1e-6) { bestC = c; order = o; } }
   // 路徑線
   const legs = [];
   for (let t = 1; t < order.length; t++) {
@@ -468,7 +469,7 @@ function planRoute(stops, startKey, endKey) {
     const simp = xy.filter((p, i) => { if (i === 0 || i === xy.length - 1) return true; const q = xy[i - 1], r = xy[i + 1]; return (p[0] - q[0]) * (r[1] - p[1]) !== (p[1] - q[1]) * (r[0] - p[0]); });
     legs.push({pts: simp, m: Math.round(D[a][b] * RG / UPM)});
   }
-  return {stops: order.slice(1, last != null ? -1 : undefined).map(i => nodes[i]), legs, total: Math.round(cost(order) * RG / UPM)};
+  return {stops: order.slice(1, last != null ? -1 : undefined).map(i => nodes[i]), legs, total: Math.round(cost(order) * RG / UPM), exact: cost(order)};
 }
 // 狀態：S.route = {opts, stops, cur}；路徑（legs）每次開啟重新計算
 let RT = null; // {stops, legs, total}
@@ -629,7 +630,7 @@ $('#rGo').onclick = () => {
   }, 30);
 };
 $('#routeBtn').onclick = () => openRouteModal();
-window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG};
+window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG}; // 測試用
 $('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */

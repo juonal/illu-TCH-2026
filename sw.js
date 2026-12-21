@@ -1,5 +1,5 @@
 // 離線快取：核心檔預先快取，其餘（品牌圖示）用過就存
-const VER = 'it26-core-v11';
+const VER = 'it26-core-v12';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'manifest.webmanifest',
   'data/layout.js', 'images/icon-192.png', 'images/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VER).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
