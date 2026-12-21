@@ -18,7 +18,7 @@
 index.html  style.css  app.js  sw.js  manifest.webmanifest  .nojekyll
 data/booths.js     ← 網頁實際讀的資料（window.BOOTHS）
 data/booths.json   ← 同一份資料，方便人工檢查／修改
-images/floor/A.png B.png C.png   ← 平面圖
+images/floor/A.jpg B.jpg C.jpg   ← 平面圖（裁自官方導覽圖原檔 4499×8494）
 images/exhibitors/ex_###.jpg     ← 品牌圖示
 images/icon-*.png                ← 主畫面圖示
 ```
@@ -37,7 +37,7 @@ images/icon-*.png                ← 主畫面圖示
 4. 大約 1～2 分鐘後，開啟 `https://juonal.github.io/illustration-taichung-2026/`。
 
 ### 更新版本
-如果改了 `app.js`、`style.css` 或資料，請把 `sw.js` 第一行的 `it26-core-v1` 改成 `v2`，避免手機一直讀到舊快取。
+如果改了 `app.js`、`style.css` 或資料，請把 `sw.js` 第一行的 `it26-core-v2（下次改成 v3）` 改成 `v2`，避免手機一直讀到舊快取。
 
 ## iPhone 使用建議
 - 進場前在 Wi-Fi 下打開網頁，到「更多」按一次「下載離線資料」。

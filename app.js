@@ -97,7 +97,7 @@ let T = {s:1, x:0, y:0}, base = {w:0, h:0}, selBooth = null;
 function setZone(z, keep) {
   zone = z; localStorage.setItem('it26-zone', z);
   $$('#zoneSeg button').forEach(b => b.classList.toggle('on', b.dataset.z === z));
-  mimg.src = `images/floor/${z}.png`;
+  mimg.src = `images/floor/${z}.jpg`;
   if (!keep) { layoutMap(); fit(); }
   renderPins();
 }
@@ -467,7 +467,7 @@ $('#btnReset').onclick = async () => {
 };
 $('#btnOffline').onclick = async () => {
   if (!('caches' in window)) return toast('此瀏覽器不支援離線快取');
-  const urls = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'images/floor/A.png', 'images/floor/B.png', 'images/floor/C.png',
+  const urls = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'images/floor/A.jpg', 'images/floor/B.jpg', 'images/floor/C.jpg',
     ...BOOTHS.filter(b => b.img && !/^https?:/.test(b.img)).map(b => b.img)];
   const c = await caches.open('it26-runtime'); const pg = $('#offProg'); pg.hidden = false; let done = 0, fail = 0;
   const q = urls.slice();
