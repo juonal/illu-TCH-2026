@@ -311,3 +311,14 @@ body{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.55) 0 1
 .mk rect{fill:var(--teal)}
 .toast{bottom:auto;top:calc(var(--safe-t) + 118px);transform:translateX(-50%) translateY(-12px)}
 .toast.show{transform:translateX(-50%)}
+
+/* 收藏／想買／已逛標記：顏色依格子底色自動調整 */
+.dog{stroke:var(--ink);stroke-linejoin:round;pointer-events:none}
+.dogt{font-weight:900;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(20,33,61,.35);stroke-width:.6px}
+.fhalo,.fhalo-o{fill:none;pointer-events:none;vector-effect:non-scaling-stroke}
+.fhalo-o{stroke:#14213d;stroke-width:5.5px}.fhalo{stroke-width:3px}
+.cell.f rect.bg{stroke:#fff;stroke-width:3}
+.lg.fav{background:#fcdc0c!important;border:1.5px solid var(--ink)}
+.lg.buy{background:#ef6a8f!important;border:1.5px solid var(--ink)}
+.lg.done{background:#5d6775!important;border:1.5px solid var(--ink)}
+.legend-note{font-size:10px;font-weight:600;color:#5d6b80;flex-basis:100%}

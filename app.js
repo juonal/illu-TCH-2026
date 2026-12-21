@@ -220,31 +220,60 @@ function centerOn(id, s = 1.7) {
   V.x = c.cx - vw() / V.s / 2; V.y = c.cy - vh() * 0.28 / V.s; clampView(); applyView();
 }
 // 狀態：收藏／想買／已逛／選取
+// 依格子底色挑對比最強的標記色（WCAG 對比 + 色相差）
+const MK = {yellow: '#fcdc0c', blue: '#05449c', pink: '#ef6a8f', magenta: '#c2185b', ink: '#14213d', white: '#ffffff'};
+const hex2rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+const relLum = h => { const c = hex2rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+const contrast = (a, b) => { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const hueOf = h => { const [r, g, b] = hex2rgb(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!d) return {h: 0, s: 0}; let hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return {h: (hh * 60 + 360) % 360, s: d / (1 - Math.abs(mx + mn - 1) || 1)}; };
+const hueGap = (a, b) => { const x = hueOf(a), y = hueOf(b); if (x.s < .15 || y.s < .15) return 90; const d = Math.abs(x.h - y.h) % 360; return Math.min(d, 360 - d); };
+// 固定主色（收藏＝黃、想買＝粉紅），只有和格子底色撞色時才改用主題藍
+function marksFor(id) {
+  if (markCache[id]) return markCache[id];
+  const fill = LAY.col[id] || '#e6ecf5', {h, s} = hueOf(fill), lum = relLum(fill);
+  const warmOrYellowGreen = s > .25 && h >= 20 && h <= 105;      // 奶油橘、芥末黃、淺綠
+  const redPink = s > .3 && (h >= 320 || h <= 18);                // 泰國紅等
+  const fav = warmOrYellowGreen ? MK.blue : MK.yellow;
+  const buy = redPink ? MK.blue : MK.pink;
+  return markCache[id] = {fav, buy, favT: fav === MK.yellow ? MK.ink : '#ffffff', buyT: '#ffffff', done: '#5d6775', lum};
+}
+const markCache = {};
 function renderPins() {
-  let h = '';
+  let h = '', halo = '';
   for (const el of gCells.children) {
     const id = el.dataset.b, n = itemsOf(id).filter(i => !i.bought).length;
     el.classList.toggle('v', !!S.visited[id]); el.classList.toggle('f', !!S.fav[id]);
     if (!n && !S.fav[id] && !S.visited[id]) continue;
-    const c = CELL[id], x1 = c.bx[2], y0 = c.bx[1], y1 = c.bx[3];
-    const t = Math.min(24, (c.bx[3] - c.bx[1]) * 0.5, (c.bx[2] - c.bx[0]) * 0.32);
-    // 右上折角：想買（粉紅，含件數）優先，否則收藏（金色 ★）
-    if (n || S.fav[id]) {
-      h += `<path class="dog" d="M${x1 - t} ${y0}H${x1}V${y0 + t}Z" fill="${n ? '#e84a7a' : '#f5b400'}"/>`;
-      h += `<text class="dogt" x="${x1 - t * 0.3}" y="${y0 + t * 0.32}" font-size="${t * 0.42}">${n ? n : '★'}</text>`;
+    const c = CELL[id], m = marksFor(id), [x0, y0, x1, y1] = c.bx;
+    const t = Math.min(30, (y1 - y0) * 0.58, (x1 - x0) * 0.36), sw = Math.max(1.6, t * 0.08);
+    // 收藏：格子外圍光暈（收藏色＋深色描邊）＋左上折角 ★
+    if (S.fav[id]) {
+      for (const q of c.rects) {
+        const g = 2.5 / V.s; // 外框和格子留一點縫，寬度用螢幕像素固定
+        halo += `<rect class="fhalo-o" x="${q[0] - g}" y="${q[1] - g}" width="${q[2] - q[0] + g * 2}" height="${q[3] - q[1] + g * 2}" rx="4"/><rect class="fhalo" x="${q[0] - g}" y="${q[1] - g}" width="${q[2] - q[0] + g * 2}" height="${q[3] - q[1] + g * 2}" rx="4" stroke="${m.fav}"/>`;
+      }
+      h += `<path class="dog" d="M${x0} ${y0}H${x0 + t}L${x0} ${y0 + t}Z" fill="${m.fav}" stroke-width="${sw}"/>`;
+      h += `<text class="dogt" x="${x0 + t * 0.3}" y="${y0 + t * 0.33}" font-size="${t * 0.46}" fill="${m.favT}">★</text>`;
     }
-    // 右下折角：已逛（灰色 ✓）
+    // 想買：右上折角＋件數
+    if (n) {
+      h += `<path class="dog" d="M${x1 - t} ${y0}H${x1}V${y0 + t}Z" fill="${m.buy}" stroke-width="${sw}"/>`;
+      h += `<text class="dogt" x="${x1 - t * 0.3}" y="${y0 + t * 0.33}" font-size="${t * 0.44}" fill="${m.buyT}">${n}</text>`;
+    }
+    // 已逛：右下折角 ✓
     if (S.visited[id]) {
       const u = t * 0.8;
-      h += `<path class="dog" d="M${x1} ${y1 - u}V${y1}H${x1 - u}Z" fill="#7d8796"/>`;
-      h += `<text class="dogt" x="${x1 - u * 0.3}" y="${y1 - u * 0.3}" font-size="${u * 0.45}">✓</text>`;
+      h += `<path class="dog" d="M${x1} ${y1 - u}V${y1}H${x1 - u}Z" fill="${m.done}" stroke-width="${sw}"/>`;
+      h += `<text class="dogt" x="${x1 - u * 0.3}" y="${y1 - u * 0.3}" font-size="${u * 0.46}" fill="#fff">✓</text>`;
     }
   }
   if (selBooth && CELL[selBooth]) {
     const sw = Math.max(6, 4 / V.s);
     h += CELL[selBooth].rects.map(q => `<rect class="sel" x="${q[0] - sw / 2}" y="${q[1] - sw / 2}" width="${q[2] - q[0] + sw}" height="${q[3] - q[1] + sw}" rx="6" stroke-width="${sw}"/>`).join('');
   }
-  gStatus.innerHTML = h;
+  gStatus.innerHTML = halo + h;
 }
 // 柱子與集章站：依縮放保持最小可辨識尺寸
 let poiS = -1;
@@ -635,7 +664,7 @@ $('#rGo').onclick = () => {
   }, 30);
 };
 $('#routeBtn').onclick = () => openRouteModal();
-if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth}; // 僅 ?debug 時供測試
+if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth, marksFor}; // 僅 ?debug 時供測試
 $('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */
