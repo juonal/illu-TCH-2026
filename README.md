@@ -1,0 +1,45 @@
+# 2026 台中國際插畫博覽會｜逛展導覽（iPhone 版）
+
+純靜態網頁，可直接部署到 GitHub Pages。不需要建置工具。
+
+## 功能
+- **互動地圖**：A／B／C 三區平面圖，可雙指縮放、拖曳。點攤位就會跳出品牌資訊。
+- **攤位搜尋**：共 491 攤，可用品牌名或攤位號（如 `B-702`）搜尋，並篩選分區、收藏、有清單、未逛。
+- **收藏／已逛**：地圖上的標記：★ 黃色是收藏，粉紅色數字是想買件數，灰色 ✓ 是已逛。
+- **購物清單**：每個攤位都能新增商品，可附照片（選填）、品名、單價、數量、備註，也可勾選「已購買」。
+  - 照片會壓縮成長邊 1280px 的 JPEG，存在手機的 IndexedDB。
+  - 清單頁會加總想買、已買與預算，商品依攤位順序排列，可當作逛展路線。
+  - 可分享文字清單，也可匯出／匯入 JSON 備份（含照片）。
+- **離線**：有 Service Worker。「更多 → 下載離線資料」會把 450 多個品牌圖示存進手機。
+- **直接定位**：網址加 `?b=A-805`，開啟時會直接跳到該攤位。
+
+## 檔案
+```
+index.html  style.css  app.js  sw.js  manifest.webmanifest  .nojekyll
+data/booths.js     ← 網頁實際讀的資料（window.BOOTHS）
+data/booths.json   ← 同一份資料，方便人工檢查／修改
+images/floor/A.png B.png C.png   ← 平面圖
+images/exhibitors/ex_###.jpg     ← 品牌圖示
+images/icon-*.png                ← 主畫面圖示
+```
+
+## 資料來源與準確度
+- 攤位號和名稱來自官方 GUIDEMAP 導覽圖（OCR 後逐筆人工校正），座標由平面圖 OCR 定位。
+- 官網名單 457 家已全部對到攤位，可連到官方介紹頁。另外 34 攤只出現在導覽圖上，沒有官網頁面也沒有圖示。
+- 要修正資料，請編輯 `data/booths.json`，再同步改 `data/booths.js`（格式相同，前面多了 `window.BOOTHS=`）。
+  每筆資料欄位：`booth`、`zone`、`name`、`url`、`img`、`x`、`y`。其中 `x`、`y` 是攤位在該區平面圖上的百分比位置。
+
+## 部署到 GitHub Pages
+1. 在 GitHub 建立 **Public** repo，例如 `illustration-taichung-2026`。
+2. 進入 repo，點 **Add file → Upload files**，把這個資料夾裡的**所有內容**拖進去（包含 `data/`、`images/` 資料夾），然後按 Commit。
+   - `.nojekyll` 是隱藏檔，拖曳時可能漏掉。漏了也沒關係，網站照常運作。
+3. 到 **Settings → Pages**，Source 選 `Deploy from a branch`，Branch 選 `main`、資料夾選 `/ (root)`，按 Save。
+4. 大約 1～2 分鐘後，開啟 `https://juonal.github.io/illustration-taichung-2026/`。
+
+### 更新版本
+如果改了 `app.js`、`style.css` 或資料，請把 `sw.js` 第一行的 `it26-core-v1` 改成 `v2`，避免手機一直讀到舊快取。
+
+## iPhone 使用建議
+- 進場前在 Wi-Fi 下打開網頁，到「更多」按一次「下載離線資料」。
+- 用 Safari 的「分享 → 加入主畫面」，就能全螢幕開啟。**注意：主畫面 App 和 Safari 分頁的資料不互通**，請固定用同一個入口記錄。
+- 資料只存在這支手機上。每天逛完可以「匯出備份」，存到「檔案」App 或 AirDrop。

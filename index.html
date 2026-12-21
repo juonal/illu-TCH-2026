@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4fa3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="插畫展導覽">
+<meta name="format-detection" content="telephone=no">
+<title>2026 台中國際插畫博覽會｜逛展導覽</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="images/icon-180.png">
+<link rel="icon" href="images/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="title">
+      <b>台中國際插畫博覽會</b>
+      <span>12.24–12.27 · 臺中國際會展中心</span>
+    </div>
+    <button class="icon-btn" id="btnSearchTop" aria-label="搜尋">🔍</button>
+  </header>
+
+  <main>
+    <!-- 地圖 -->
+    <section class="view active" id="view-map">
+      <div class="map-bar">
+        <div class="seg" id="zoneSeg">
+          <button data-z="A" class="on">A 區</button>
+          <button data-z="B">B 區</button>
+          <button data-z="C">C 區</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="chkAll"> 全部攤位點</label>
+      </div>
+      <div class="map-vp" id="mapVp">
+        <div class="map-inner" id="mapInner">
+          <img id="mapImg" alt="平面圖" draggable="false">
+          <div class="pins" id="pins"></div>
+        </div>
+        <div class="map-tools">
+          <button id="zoomIn" aria-label="放大">＋</button>
+          <button id="zoomOut" aria-label="縮小">－</button>
+          <button id="zoomFit" aria-label="全覽">⤢</button>
+        </div>
+        <div class="map-legend">
+          <span><i class="lg fav"></i>收藏</span>
+          <span><i class="lg buy"></i>想買</span>
+          <span><i class="lg done"></i>已逛</span>
+        </div>
+        <div class="map-hint" id="mapHint">點攤位看資訊 · 雙指縮放</div>
+      </div>
+    </section>
+
+    <!-- 攤位 -->
+    <section class="view" id="view-list">
+      <div class="list-head">
+        <div class="search">
+          <input id="q" type="search" placeholder="搜尋品牌名稱或攤位號（如 B-702）" autocomplete="off" enterkeyhint="search">
+        </div>
+        <div class="chips" id="listChips">
+          <button data-f="all" class="on">全部</button>
+          <button data-f="A">A</button>
+          <button data-f="B">B</button>
+          <button data-f="C">C</button>
+          <button data-f="fav">★ 收藏</button>
+          <button data-f="buy">🛒 有清單</button>
+          <button data-f="todo">未逛</button>
+        </div>
+      </div>
+      <div class="count" id="listCount"></div>
+      <ul class="booth-list" id="boothList"></ul>
+    </section>
+
+    <!-- 購物清單 -->
+    <section class="view" id="view-cart">
+      <div class="summary" id="summary"></div>
+      <div class="chips" id="cartChips">
+        <button data-f="all" class="on">全部</button>
+        <button data-f="want">想買</button>
+        <button data-f="bought">已買</button>
+      </div>
+      <div id="cartList"></div>
+      <div class="cart-tools">
+        <button class="btn" id="btnShareText">📋 分享文字清單</button>
+        <button class="btn" id="btnExport">💾 匯出備份</button>
+        <label class="btn">📂 匯入備份<input type="file" id="fileImport" accept="application/json,.json" hidden></label>
+      </div>
+    </section>
+
+    <!-- 更多 -->
+    <section class="view" id="view-more">
+      <div class="card">
+        <h3>離線使用</h3>
+        <p>會場網路可能不穩。進場前在 Wi-Fi 下按一次，品牌圖示會存在手機裡。</p>
+        <button class="btn primary" id="btnOffline">⬇️ 下載離線資料</button>
+        <div class="progress" id="offProg" hidden><div></div></div>
+        <p class="muted" id="offMsg"></p>
+      </div>
+      <div class="card">
+        <h3>加入主畫面</h3>
+        <p>Safari 下方「分享」→「加入主畫面」，就能像 App 一樣全螢幕開啟。</p>
+        <p class="warn">⚠️ 主畫面 App 與 Safari 分頁的資料<b>不互通</b>。請固定用同一個入口記錄，換入口前先「匯出備份」再匯入。</p>
+      </div>
+      <div class="card">
+        <h3>資料儲存</h3>
+        <p class="muted" id="storeInfo">計算中…</p>
+        <p>收藏、清單與照片只存在這支手機，不會上傳。建議逛完每天匯出一次備份。</p>
+        <button class="btn danger" id="btnReset">清除所有記錄</button>
+      </div>
+      <div class="card">
+        <h3>關於</h3>
+        <p class="muted">攤位資料整理自官方導覽圖與<a href="https://illustrationtaipei.com/taichung/exhibitors" target="_blank" rel="noopener">官網參展名單</a>（共 <span id="nBooth"></span> 攤）。若現場有異動，以官方公告為準。</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-v="map" class="on"><span>🗺️</span>地圖</button>
+    <button data-v="list"><span>🎨</span>攤位</button>
+    <button data-v="cart"><span>🛒</span>清單<em id="cartBadge" hidden></em></button>
+    <button data-v="more"><span>⚙️</span>更多</button>
+  </nav>
+</div>
+
+<!-- 攤位詳情底部面板 -->
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+  <div class="grip"></div>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<!-- 商品編輯 -->
+<div class="modal" id="itemModal" hidden>
+  <form class="modal-card" id="itemForm" autocomplete="off">
+    <h3 id="itemTitle">新增想買商品</h3>
+    <div class="photo-pick" id="photoPick">
+      <img id="photoPrev" alt="" hidden>
+      <span id="photoPh">📷 拍照 / 選照片（可略過）</span>
+      <input type="file" id="photoInput" accept="image/*">
+    </div>
+    <button type="button" class="link" id="photoClear" hidden>移除照片</button>
+    <label>品項名稱<input id="fName" required maxlength="60" placeholder="例：壓克力立牌"></label>
+    <div class="row2">
+      <label>單價 (NT$)<input id="fPrice" inputmode="numeric" pattern="[0-9]*" placeholder="0"></label>
+      <label>數量
+        <div class="stepper"><button type="button" data-d="-1">－</button><input id="fQty" inputmode="numeric" value="1"><button type="button" data-d="1">＋</button></div>
+      </label>
+    </div>
+    <label>備註<input id="fNote" maxlength="100" placeholder="款式、顏色、限量…"></label>
+    <label class="check"><input type="checkbox" id="fBought"> 已購買</label>
+    <div class="modal-btns">
+      <button type="button" class="btn danger" id="itemDel" hidden>刪除</button>
+      <span class="sp"></span>
+      <button type="button" class="btn" id="itemCancel">取消</button>
+      <button type="submit" class="btn primary">儲存</button>
+    </div>
+  </form>
+</div>
+
+<div class="viewer" id="viewer" hidden><img id="viewerImg" alt=""></div>
+<div class="toast" id="toast"></div>
+
+<script src="data/booths.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

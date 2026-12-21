@@ -1,0 +1,14 @@
+{
+  "name": "2026 台中國際插畫博覽會 逛展導覽",
+  "short_name": "插畫展導覽",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef6f8",
+  "theme_color": "#1f4fa3",
+  "lang": "zh-Hant",
+  "icons": [
+    {"src": "images/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "images/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
