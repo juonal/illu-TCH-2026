@@ -132,8 +132,6 @@ function buildMap() {
     else t = `<text x="${m.x + m.w / 2}" y="${m.y + m.h / 2}" font-size="${fs}">${esc(m.label)}</text>`;
     h += `<g class="${cls}"><rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="${m.round ? m.w / 2 : 8}" ${m.side ? 'style="fill:#4fb8c3"' : ''}/>${t}</g>`;
   }
-  for (const [x, y, w] of LAY.pillars) h += `<rect class="pil" x="${x}" y="${y}" width="${w}" height="${w}"/>`;
-  for (const [x, y, r] of LAY.stamps) h += `<g class="stamp"><circle cx="${x}" cy="${y}" r="${r}"/><use href="#i-stamp" x="${x - r * .62}" y="${y - r * .62}" width="${r * 1.24}" height="${r * 1.24}"/></g>`;
   for (const t of LAY.texts) h += `<text class="ztext" x="${t.x}" y="${t.y}" font-size="${t.s}">${esc(t.t)}</text>`;
   $('#gMarks').innerHTML = h;
   h = '';
@@ -228,11 +226,28 @@ function renderPins() {
   }
   gStatus.innerHTML = h;
 }
+// 柱子與集章站：依縮放保持最小可辨識尺寸
+let poiS = -1;
+function renderPoi() {
+  if (Math.abs(poiS - V.s) / V.s < 0.08) return; poiS = V.s;
+  let h = '';
+  const pw = Math.min(46, Math.max(30, 10 / V.s));
+  for (const [x, y, w] of LAY.pillars) {
+    const cx = x + w / 2, cy = y + w / 2;
+    h += `<g class="pil"><rect x="${cx - pw / 2}" y="${cy - pw / 2}" width="${pw}" height="${pw}" rx="${pw * .15}" stroke-width="${pw * .1}"/>${V.s >= 0.7 ? `<text x="${cx}" y="${cy}" font-size="${pw * .55}">柱</text>` : ''}</g>`;
+  }
+  const r = Math.min(40, Math.max(34, 9 / V.s));
+  for (const [x, y] of LAY.stamps) {
+    h += `<g class="stamp"><circle class="ring" cx="${x}" cy="${y}" r="${r * 1.12}"/><circle class="disc" cx="${x}" cy="${y}" r="${r}"/><use href="#i-stamp" x="${x - r * .62}" y="${y - r * .66}" width="${r * 1.24}" height="${r * 1.24}"/>`
+      + (V.s >= 0.7 ? `<text x="${x}" y="${y + r * 1.2}" font-size="${Math.max(15, 11 / V.s)}" stroke-width="${Math.max(4, 3 / V.s)}">集章站</text>` : '') + '</g>';
+  }
+  $('#gPoi').innerHTML = h;
+}
 // 停止移動後：更新徽章大小、載入可見範圍的品牌圖示、同步分區按鈕
 const iconDone = new Set(); let settleT;
 function scheduleSettle() { clearTimeout(settleT); settleT = setTimeout(settle, 140); }
 function settle() {
-  renderPins();
+  renderPins(); renderPoi();
   const W = vw() / V.s, H = vh() / V.s, cx = V.x + W / 2, cy = V.y + H / 2;
   if (zone !== 'ALL' || V.s > minS() * 1.6) {
     for (const z of 'ABC') { const [x0, y0, x1, y1] = LAY.zones[z]; if (cx >= x0 && cx <= x1 && cy >= y0 - 200 && cy <= y1 + 200) { if (zone !== z) setZone(z, true); break; } }

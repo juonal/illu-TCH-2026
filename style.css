@@ -45,7 +45,9 @@ main{flex:1;min-height:0;position:relative}
 .hall{fill:#f7fbfc;stroke:#cfe2e7;stroke-width:6}
 .mk rect{fill:#4fb8c3}.mk.soft rect{fill:#e6f0d2}.mk text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
 .mk.soft text{fill:#6b7d3c}.mk.icon rect{fill:#8cc152}.mk.icon use{fill:#fff}
-.pil{fill:#9aa1a8}.stamp circle{fill:#4fb8c3}.stamp use{fill:#fff}
+.pil rect{fill:#5f6873;stroke:#fff}.pil text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.stamp .ring{fill:#fff}.stamp .disc{fill:#3aa9b6}.stamp use{fill:#fff}.stamp text{fill:#1f8794;font-weight:800;text-anchor:middle;dominant-baseline:hanging;paint-order:stroke;stroke:#fff}
+#gPoi{pointer-events:none}
 .seat{fill:#cfe3e7}
 .cell rect.bg{stroke:#fff;stroke-width:3}
 .cell text{text-anchor:middle;dominant-baseline:central;pointer-events:none}
@@ -62,9 +64,11 @@ main{flex:1;min-height:0;position:relative}
 .ztext{fill:#1f4fa3;font-weight:800;text-anchor:middle;dominant-baseline:central}
 .map-tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
 .map-tools button{width:40px;height:40px;border-radius:10px;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);font-size:18px}
-.map-legend{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.92);border-radius:10px;padding:5px 9px;font-size:11px;display:flex;gap:9px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.map-legend{position:absolute;left:10px;right:60px;bottom:10px;flex-wrap:wrap;row-gap:3px;background:rgba(255,255,255,.92);border-radius:10px;padding:5px 9px;font-size:11px;display:flex;gap:9px;width:max-content;max-width:calc(100% - 70px);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .lg{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px}
 .lg.fav{background:var(--gold)} .lg.buy{background:var(--pink)} .lg.done{background:#8a93a3}
+.lg.pil{background:#5f6873;border-radius:2px}
+.lgi{width:13px;height:13px;margin-right:3px;vertical-align:-2px}
 .map-hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(29,36,51,.78);color:#fff;font-size:12px;padding:5px 11px;border-radius:14px;transition:opacity .5s;pointer-events:none}
 
 /* list */
