@@ -33,14 +33,18 @@
           <button data-z="A" class="on">A 區</button>
           <button data-z="B">B 區</button>
           <button data-z="C">C 區</button>
+          <button data-z="ALL">全場</button>
         </div>
-        <label class="toggle"><input type="checkbox" id="chkAll"> 全部攤位點</label>
       </div>
       <div class="map-vp" id="mapVp">
-        <div class="map-inner" id="mapInner">
-          <img id="mapImg" alt="平面圖" draggable="false">
-          <div class="pins" id="pins"></div>
-        </div>
+        <svg id="mapSvg" xmlns="http://www.w3.org/2000/svg" class="lod0">
+          <defs>
+            <symbol id="i-wc" viewBox="0 0 24 24"><circle cx="7" cy="4" r="2"/><circle cx="17" cy="4" r="2"/><path d="M5 7h4l1 7H8v7H6v-7H4zM15 7h4l2 8h-2.5v6h-3v-6H13z"/></symbol>
+            <symbol id="i-acc" viewBox="0 0 24 24"><circle cx="11" cy="3.5" r="2"/><path d="M10 7h2v5h5l3 6-1.8.9L16 14h-6z"/><path d="M8 10.5A6 6 0 1 0 15 19l-1.6-1.2A4 4 0 1 1 8 12.6z"/></symbol>
+            <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M9 3h6v3l-1 4h5v4H5v-4h5L9 6z"/><rect x="4" y="16" width="16" height="2.5" rx="1"/></symbol>
+          </defs>
+          <g id="gHall"></g><g id="gMarks"></g><g id="gCells"></g><g id="gIcons"></g><g id="gStatus"></g>
+        </svg>
         <div class="map-tools">
           <button id="zoomIn" aria-label="放大">＋</button>
           <button id="zoomOut" aria-label="縮小">－</button>
@@ -165,6 +169,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="data/booths.js"></script>
+<script src="data/layout.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

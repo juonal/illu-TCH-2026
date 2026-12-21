@@ -1,7 +1,7 @@
 // 離線快取：核心檔預先快取，其餘（品牌圖示）用過就存
-const VER = 'it26-core-v2';
+const VER = 'it26-core-v3';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'manifest.webmanifest',
-  'images/floor/A.jpg', 'images/floor/B.jpg', 'images/floor/C.jpg', 'images/icon-192.png', 'images/icon-180.png'];
+  'data/layout.js', 'images/icon-192.png', 'images/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VER).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('it26-core-') && k !== VER).map(k => caches.delete(k))))

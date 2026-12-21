@@ -1,7 +1,6 @@
 (() => {
 'use strict';
 const BOOTHS = window.BOOTHS || [];
-const META = window.MAPMETA || {floor:{}};
 const BY = Object.fromEntries(BOOTHS.map(b => [b.booth, b]));
 const ORDER = Object.fromEntries(BOOTHS.map((b, i) => [b.booth, i]));
 const $ = s => document.querySelector(s);
@@ -90,137 +89,212 @@ function show(v) {
 $('#tabbar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
 $('#btnSearchTop').addEventListener('click', () => { show('list'); setTimeout(() => $('#q').focus(), 50); });
 
-/* ---------- 地圖 ---------- */
-const vp = $('#mapVp'), inner = $('#mapInner'), mimg = $('#mapImg'), pinsEl = $('#pins');
+/* ---------- 地圖（SVG 向量繪製） ---------- */
+const LAY = window.LAYOUT;
+const NS = 'http://www.w3.org/2000/svg';
+const vp = $('#mapVp'), svg = $('#mapSvg');
+const gCells = $('#gCells'), gIcons = $('#gIcons'), gStatus = $('#gStatus');
+const CELL = {}; // booth -> {x,y,w,h,cx,cy,rects}
+for (const [id, rs] of Object.entries(LAY.cells)) {
+  const xs = rs.flatMap(r => [r[0], r[2]]), ys = rs.flatMap(r => [r[1], r[3]]);
+  const big = rs.reduce((a, r) => (r[2] - r[0]) * (r[3] - r[1]) > (a[2] - a[0]) * (a[3] - a[1]) ? r : a);
+  CELL[id] = {rects: rs, x: big[0], y: big[1], w: big[2] - big[0], h: big[3] - big[1],
+    cx: (big[0] + big[2]) / 2, cy: (big[1] + big[3]) / 2, bx: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]};
+}
+const lum = hex => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)); };
+const cw = ch => /[\u0000-\u024f]/.test(ch) ? 0.56 : 1; // 粗估字寬（em）
+function wrap(text, maxEm, lines) {
+  const out = []; let cur = '', w = 0;
+  for (const ch of text) {
+    const c = cw(ch);
+    if (w + c > maxEm) { out.push(cur); cur = ''; w = 0; if (out.length === lines) break; }
+    cur += ch; w += c;
+  }
+  if (out.length < lines && cur) out.push(cur);
+  if (out.length === lines && out.join('').length < [...text].length) out[lines - 1] = out[lines - 1].slice(0, -1) + '…';
+  return out;
+}
+function buildMap() {
+  let h = '';
+  for (const [x0, y0, x1, y1] of LAY.hall) h += `<rect class="hall" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="18"/>`;
+  $('#gHall').innerHTML = h;
+  h = '';
+  for (const m of LAY.marks) {
+    if (m.icon) { h += `<g class="mk icon"><rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="14"/><use href="#i-${m.icon}" x="${m.x + 12}" y="${m.y + 12}" width="${m.w - 24}" height="${m.h - 24}"/></g>`; continue; }
+    if (m.seats) { for (let r = 0; r < 4; r++) for (let c = 0; c < 10; c++) h += `<circle class="seat" cx="${m.x + 10 + c * 16 + (c > 4 ? 8 : 0)}" cy="${m.y + 12 + r * 24}" r="5"/>`; continue; }
+    const cls = 'mk' + (m.soft ? ' soft' : '');
+    const fs = m.v ? Math.min(m.w * 0.72, 30) : m.small ? 22 : Math.min(36, m.h * 0.38);
+    let t;
+    if (m.v) { const chars = [...m.label]; const step = Math.min(fs * 1.15, (m.h - 10) / chars.length);
+      t = chars.map((c, i) => `<text x="${m.x + m.w / 2}" y="${m.y + (m.h - step * chars.length) / 2 + step * (i + .5)}" font-size="${Math.min(fs, step)}">${esc(c)}</text>`).join('');
+      if (m.side) t = chars.map((c, i) => `<text x="${m.side === 'l' ? m.x - 22 : m.x + m.w + 22}" y="${m.y + 40 + i * 34}" font-size="28" style="fill:#4fb8c3">${esc(c)}</text>`).join('');
+    } else if (m.small) { t = `<text x="${m.x + m.w / 2}" y="${m.y + m.h / 2 - 13}" font-size="${fs}">${esc(m.label.slice(0, 2))}</text><text x="${m.x + m.w / 2}" y="${m.y + m.h / 2 + 13}" font-size="${fs}">${esc(m.label.slice(2))}</text>`; }
+    else t = `<text x="${m.x + m.w / 2}" y="${m.y + m.h / 2}" font-size="${fs}">${esc(m.label)}</text>`;
+    h += `<g class="${cls}"><rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="${m.round ? m.w / 2 : 8}" ${m.side ? 'style="fill:#4fb8c3"' : ''}/>${t}</g>`;
+  }
+  for (const [x, y, w] of LAY.pillars) h += `<rect class="pil" x="${x}" y="${y}" width="${w}" height="${w}"/>`;
+  for (const [x, y, r] of LAY.stamps) h += `<g class="stamp"><circle cx="${x}" cy="${y}" r="${r}"/><use href="#i-stamp" x="${x - r * .62}" y="${y - r * .62}" width="${r * 1.24}" height="${r * 1.24}"/></g>`;
+  for (const t of LAY.texts) h += `<text class="ztext" x="${t.x}" y="${t.y}" font-size="${t.s}">${esc(t.t)}</text>`;
+  $('#gMarks').innerHTML = h;
+  h = '';
+  for (const b of BOOTHS) {
+    const c = CELL[b.booth]; if (!c) continue;
+    const fill = LAY.col[b.booth] || '#e6ecf5'; const dark = lum(fill) < 150;
+    const tc = dark ? '#fff' : (b.zone === 'A' ? '#2b4a9a' : b.zone === 'B' ? '#a5620c' : '#4c7a2b');
+    let g = `<g class="cell" data-b="${b.booth}">` + c.rects.map(r => `<rect class="bg" x="${r[0]}" y="${r[1]}" width="${r[2] - r[0]}" height="${r[3] - r[1]}" fill="${fill}"/>`).join('');
+    const vert = c.h > c.w * 1.4; // A-14xx 直式攤位
+    if (vert) g += `<text class="no" x="${c.cx}" y="${c.cy}" fill="${tc}" transform="rotate(-90 ${c.cx} ${c.cy})">${b.booth}</text>`;
+    else g += `<text class="no v0" x="${c.cx}" y="${c.cy}" fill="${tc}">${b.booth}</text>`;
+    if (!vert) {
+      const pad = 4, icon = b.img ? Math.max(0, Math.min(c.h - 18, c.w * 0.5, 70)) : 0;
+      c.icon = icon ? {x: c.x + pad, y: c.y + 15, s: icon} : null;
+      // l1：小攤位號 + icon；l2：再加品牌名
+      g += `<text class="s v1" x="${c.x + pad + 1}" y="${c.y + 8}" fill="${tc}">${b.booth}</text>`;
+      if (!icon) {
+        const lines = wrap(b.name, (c.w - 8) / 10, Math.max(1, Math.floor((c.h - 18) / 12)));
+        g += lines.map((l, i) => `<text class="nm v1" x="${c.x + pad}" y="${c.y + 16 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
+      } else {
+        const avail = c.w - icon - pad * 3;
+        if (avail > 18) {
+          const lines = wrap(b.name, avail / 10, Math.max(1, Math.floor((c.h - 16) / 12)));
+          g += lines.map((l, i) => `<text class="nm v2" x="${c.x + pad * 2 + icon}" y="${c.y + 16 + i * 12}" fill="${tc}">${esc(l)}</text>`).join('');
+        }
+      }
+    }
+    h += g + '</g>';
+  }
+  gCells.innerHTML = h;
+}
+buildMap();
+
 let zone = localStorage.getItem('it26-zone') || 'A';
-let T = {s:1, x:0, y:0}, base = {w:0, h:0}, selBooth = null;
-function setZone(z, keep) {
+let V = {s: 0.3, x: 0, y: 0}, selBooth = null, lod = -1;
+const vw = () => vp.clientWidth, vh = () => vp.clientHeight;
+function applyView() {
+  const W = vw(), H = vh(); if (!W) return;
+  svg.setAttribute('viewBox', `${V.x.toFixed(1)} ${V.y.toFixed(1)} ${(W / V.s).toFixed(1)} ${(H / V.s).toFixed(1)}`);
+  const nl = V.s >= 2 ? 2 : V.s >= 1 ? 1 : 0;
+  if (nl !== lod) { lod = nl; svg.setAttribute('class', 'lod' + nl); }
+  scheduleSettle();
+}
+function clampView() {
+  const W = vw() / V.s, H = vh() / V.s, m = 120;
+  V.x = W >= LAY.w ? (LAY.w - W) / 2 : Math.min(LAY.w - W + m, Math.max(-m, V.x));
+  V.y = H >= LAY.h ? (LAY.h - H) / 2 : Math.min(LAY.h - H + m, Math.max(-m, V.y));
+}
+const minS = () => Math.min(vw() / LAY.w, vh() / LAY.h) * 0.9;
+function zoomAt(f, sx, sy) {
+  const ns = Math.min(4, Math.max(minS(), V.s * f));
+  const ux = V.x + sx / V.s, uy = V.y + sy / V.s;
+  V.s = ns; V.x = ux - sx / ns; V.y = uy - sy / ns; clampView(); applyView();
+}
+function fitBox([x0, y0, x1, y1]) {
+  const W = vw(), H = vh(); if (!W) return;
+  V.s = Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.98;
+  V.x = (x0 + x1) / 2 - W / V.s / 2; V.y = y0 - 10 / V.s; clampView(); applyView();
+}
+function setZone(z, noFit) {
   zone = z; localStorage.setItem('it26-zone', z);
   $$('#zoneSeg button').forEach(b => b.classList.toggle('on', b.dataset.z === z));
-  mimg.src = `images/floor/${z}.jpg`;
-  if (!keep) { layoutMap(); fit(); }
-  renderPins();
+  if (!noFit) fitBox(z === 'ALL' ? [0, 0, LAY.w, LAY.h] : LAY.zones[z]);
 }
-function layoutMap() {
-  const m = META.floor[zone] || {w:500, h:800};
-  const W = vp.clientWidth, H = vp.clientHeight;
-  if (!W) return;
-  base = {w: W, h: W * m.h / m.w}; // 寬度填滿，雙指可放大
-  inner.style.width = base.w + 'px'; inner.style.height = base.h + 'px';
-  clamp(); apply();
+function centerOn(id, s = 2.1) {
+  const c = CELL[id]; if (!c) return;
+  V.s = Math.max(V.s, s);
+  V.x = c.cx - vw() / V.s / 2; V.y = c.cy - vh() * 0.28 / V.s; clampView(); applyView();
 }
-function fit() {
-  const W = vp.clientWidth, H = vp.clientHeight;
-  const s = Math.min(1, H / base.h);
-  T = {s, x:(W - base.w * s) / 2, y: Math.max(0, (H - base.h * s) / 2)};
-  apply();
-}
-function clamp() {
-  const W = vp.clientWidth, H = vp.clientHeight;
-  const sw = base.w * T.s, sh = base.h * T.s;
-  T.x = sw <= W ? (W - sw) / 2 : Math.min(40, Math.max(W - sw - 40, T.x));
-  T.y = sh <= H ? (H - sh) / 2 : Math.min(40, Math.max(H - sh - 40, T.y));
-}
-function apply() {
-  inner.style.transform = `translate(${T.x}px,${T.y}px) scale(${T.s})`;
-  inner.style.setProperty('--inv', (1 / T.s).toFixed(4));
-}
-function zoomAt(f, cx, cy) {
-  const ns = Math.min(6, Math.max(0.5, T.s * f)); const r = ns / T.s;
-  T.x = cx - (cx - T.x) * r; T.y = cy - (cy - T.y) * r; T.s = ns; clamp(); apply();
-}
-function centerOn(b, s = 3) {
-  const W = vp.clientWidth, H = vp.clientHeight;
-  T.s = Math.max(T.s, s);
-  T.x = W / 2 - b.x / 100 * base.w * T.s; T.y = H * 0.22 - b.y / 100 * base.h * T.s;
-  clamp(); apply();
-}
+// 狀態：收藏／想買／已逛／選取
 function renderPins() {
-  const all = $('#chkAll').checked; let h = '';
-  for (const b of BOOTHS) {
-    if (b.zone !== zone || b.x == null) continue;
-    const n = itemsOf(b.booth).filter(i => !i.bought).length;
-    const pos = `left:${b.x}%;top:${b.y}%`;
-    if (n) h += `<div class="pin mark buy" style="${pos}">${n}</div>`;
-    else if (S.fav[b.booth]) h += `<div class="pin mark fav" style="${pos}">★</div>`;
-    else if (S.visited[b.booth]) h += `<div class="pin mark done" style="${pos}">✓</div>`;
-    else if (all) h += `<div class="pin dot" style="${pos}"></div>`;
+  const r = Math.max(11, 9 / V.s), fs = r * 1.15;
+  let h = '';
+  for (const el of gCells.children) {
+    const id = el.dataset.b, n = itemsOf(id).filter(i => !i.bought).length;
+    el.classList.toggle('v', !!S.visited[id]); el.classList.toggle('f', !!S.fav[id]);
+    const c = CELL[id]; let bx = c.bx[2] - r * 0.6; const by = c.bx[1] + r * 0.6;
+    if (n) { h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#e84a7a" stroke-width="${r * .18}"/><text x="${bx}" y="${by}" font-size="${fs}">${n}</text></g>`; bx -= r * 2.1; }
+    if (S.fav[id]) h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#f5b400" stroke-width="${r * .18}"/><text x="${bx}" y="${by + r * .05}" font-size="${fs}">★</text></g>`;
+    else if (S.visited[id] && !n) h += `<g class="badge"><circle cx="${bx}" cy="${by}" r="${r}" fill="#8a93a3" stroke-width="${r * .18}"/><text x="${bx}" y="${by}" font-size="${fs}">✓</text></g>`;
   }
-  if (selBooth && BY[selBooth] && BY[selBooth].zone === zone) {
-    const b = BY[selBooth]; h += `<div class="pin sel" style="left:${b.x}%;top:${b.y}%"></div>`;
+  if (selBooth && CELL[selBooth]) {
+    const sw = Math.max(6, 4 / V.s);
+    h += CELL[selBooth].rects.map(q => `<rect class="sel" x="${q[0] - sw / 2}" y="${q[1] - sw / 2}" width="${q[2] - q[0] + sw}" height="${q[3] - q[1] + sw}" rx="6" stroke-width="${sw}"/>`).join('');
   }
-  pinsEl.innerHTML = h;
+  gStatus.innerHTML = h;
 }
-function nearestBooth(cx, cy) {
-  const r = vp.getBoundingClientRect();
-  const px = (cx - r.left - T.x) / T.s / base.w * 100, py = (cy - r.top - T.y) / T.s / base.h * 100;
-  let best = null, bd = Infinity;
-  for (const b of BOOTHS) {
-    if (b.zone !== zone || b.x == null) continue;
-    const dx = (b.x - px) / 100 * base.w * T.s, dy = (b.y - py) / 100 * base.h * T.s;
-    const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = b; }
+// 停止移動後：更新徽章大小、載入可見範圍的品牌圖示、同步分區按鈕
+const iconDone = new Set(); let settleT;
+function scheduleSettle() { clearTimeout(settleT); settleT = setTimeout(settle, 140); }
+function settle() {
+  renderPins();
+  const W = vw() / V.s, H = vh() / V.s, cx = V.x + W / 2, cy = V.y + H / 2;
+  if (zone !== 'ALL' || V.s > minS() * 1.6) {
+    for (const z of 'ABC') { const [x0, y0, x1, y1] = LAY.zones[z]; if (cx >= x0 && cx <= x1 && cy >= y0 - 200 && cy <= y1 + 200) { if (zone !== z) setZone(z, true); break; } }
   }
-  const lim = Math.max(26, 16 * T.s);
-  return bd <= lim * lim ? best : null;
+  if (lod < 1) return;
+  let h = '';
+  for (const b of BOOTHS) {
+    const c = CELL[b.booth]; if (!c || !c.icon || iconDone.has(b.booth)) continue;
+    if (c.x > V.x + W || c.x + c.w < V.x || c.y > V.y + H || c.y + c.h < V.y) continue;
+    iconDone.add(b.booth); const i = c.icon;
+    h += `<image class="v1" href="${esc(b.img)}" x="${i.x}" y="${i.y}" width="${i.s}" height="${i.s}" preserveAspectRatio="xMidYMid slice" pointer-events="none"/>`;
+  }
+  if (h) gIcons.insertAdjacentHTML('beforeend', h);
 }
 // 觸控：拖曳 / 雙指縮放 / 點擊 / 雙擊
 const ptrs = new Map(); let gesture = null, lastTap = 0;
+const rel = e => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 vp.addEventListener('pointerdown', e => {
   if (e.target.closest('.map-tools')) return;
-  vp.setPointerCapture(e.pointerId);
-  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
-  if (ptrs.size === 1) gesture = {type:'pan', sx:e.clientX, sy:e.clientY, tx:T.x, ty:T.y, moved:false, t:Date.now()};
-  else if (ptrs.size === 2) {
-    const [a, b] = [...ptrs.values()];
-    gesture = {type:'pinch', d:Math.hypot(a.x - b.x, a.y - b.y), s:T.s, moved:true};
-  }
+  vp.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, rel(e));
+  if (ptrs.size === 1) { const [x, y] = rel(e); gesture = {type: 'pan', sx: x, sy: y, vx: V.x, vy: V.y, moved: false, t: Date.now()}; }
+  else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; gesture = {type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: V.s, moved: true}; }
 });
 vp.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId) || !gesture) return;
-  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  ptrs.set(e.pointerId, rel(e));
   if (gesture.type === 'pan' && ptrs.size === 1) {
-    const dx = e.clientX - gesture.sx, dy = e.clientY - gesture.sy;
+    const [x, y] = rel(e); const dx = x - gesture.sx, dy = y - gesture.sy;
     if (Math.abs(dx) + Math.abs(dy) > 6) gesture.moved = true;
-    T.x = gesture.tx + dx; T.y = gesture.ty + dy; clamp(); apply();
+    V.x = gesture.vx - dx / V.s; V.y = gesture.vy - dy / V.s; clampView(); applyView();
   } else if (gesture.type === 'pinch' && ptrs.size === 2) {
-    const [a, b] = [...ptrs.values()]; const r = vp.getBoundingClientRect();
-    const d = Math.hypot(a.x - b.x, a.y - b.y);
-    zoomAt(gesture.s * d / gesture.d / T.s, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+    const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    zoomAt(gesture.s * d / gesture.d / V.s, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
   }
 });
 const endPtr = e => {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
   if (gesture && gesture.type === 'pan' && !gesture.moved && e.type === 'pointerup' && Date.now() - gesture.t < 500) {
-    const now = Date.now(); const r = vp.getBoundingClientRect();
-    if (now - lastTap < 280) { zoomAt(T.s < 2.5 ? 2 : 0.5, e.clientX - r.left, e.clientY - r.top); lastTap = 0; }
+    const now = Date.now(), [x, y] = rel(e);
+    if (now - lastTap < 280) { zoomAt(V.s < 1.4 ? 2 : 0.5, x, y); lastTap = 0; }
     else {
       lastTap = now;
-      const b = nearestBooth(e.clientX, e.clientY);
-      if (b) { selBooth = b.booth; renderPins(); openSheet(b.booth); }
+      const ux = V.x + x / V.s, uy = V.y + y / V.s, tol = 14 / V.s;
+      let hit = null;
+      for (const [id, c] of Object.entries(CELL)) if (c.rects.some(r => ux >= r[0] - tol && ux <= r[2] + tol && uy >= r[1] - tol && uy <= r[3] + tol)) {
+        if (!hit || c.rects.some(r => ux >= r[0] && ux <= r[2] && uy >= r[1] && uy <= r[3])) hit = id;
+      }
+      if (hit) { selBooth = hit; renderPins(); openSheet(hit); }
     }
   }
-  if (ptrs.size === 1) { const [p] = [...ptrs.values()]; gesture = {type:'pan', sx:p.x, sy:p.y, tx:T.x, ty:T.y, moved:true, t:0}; }
+  if (ptrs.size === 1) { const [p] = [...ptrs.values()]; gesture = {type: 'pan', sx: p[0], sy: p[1], vx: V.x, vy: V.y, moved: true, t: 0}; }
   else if (!ptrs.size) gesture = null;
 };
 vp.addEventListener('pointerup', endPtr); vp.addEventListener('pointercancel', endPtr);
-vp.addEventListener('wheel', e => { e.preventDefault(); const r = vp.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, {passive:false});
-['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault())); // 阻止 iOS 整頁縮放
-$('#zoomIn').onclick = () => zoomAt(1.5, vp.clientWidth / 2, vp.clientHeight / 2);
-$('#zoomOut').onclick = () => zoomAt(1 / 1.5, vp.clientWidth / 2, vp.clientHeight / 2);
-$('#zoomFit').onclick = () => fit();
-$('#zoneSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.z !== zone) setZone(b.dataset.z); });
-$('#chkAll').addEventListener('change', () => { localStorage.setItem('it26-all', $('#chkAll').checked ? '1' : ''); renderPins(); });
-$('#chkAll').checked = localStorage.getItem('it26-all') === '1';
-mimg.addEventListener('load', () => { layoutMap(); if (!gotoPending) fit(); else { centerOn(BY[gotoPending]); gotoPending = null; } });
+vp.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = rel(e); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, x, y); }, {passive: false});
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+$('#zoomIn').onclick = () => zoomAt(1.6, vw() / 2, vh() / 2);
+$('#zoomOut').onclick = () => zoomAt(1 / 1.6, vw() / 2, vh() / 2);
+$('#zoomFit').onclick = () => setZone(zone);
+$('#zoneSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setZone(b.dataset.z); });
+let lastW = 0;
+function layoutMap() { if (!vw()) return; if (!lastW) { lastW = vw(); setZone(zone); } else { lastW = vw(); clampView(); applyView(); } }
 window.addEventListener('resize', () => { if (curView === 'map') layoutMap(); });
 setTimeout(() => $('#mapHint').style.opacity = 0, 4000);
-let gotoPending = null;
 function gotoBooth(id) {
   const b = BY[id]; if (!b) return;
   closeSheet(); selBooth = id; show('map');
-  if (b.zone !== zone) { gotoPending = id; setZone(b.zone, true); }
-  else requestAnimationFrame(() => { layoutMap(); centerOn(b); renderPins(); });
+  requestAnimationFrame(() => { layoutMap(); setZone(b.zone, true); centerOn(id); renderPins(); });
   setTimeout(() => openSheet(id), 450);
 }
 
@@ -467,7 +541,7 @@ $('#btnReset').onclick = async () => {
 };
 $('#btnOffline').onclick = async () => {
   if (!('caches' in window)) return toast('此瀏覽器不支援離線快取');
-  const urls = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'images/floor/A.jpg', 'images/floor/B.jpg', 'images/floor/C.jpg',
+  const urls = ['./', 'index.html', 'style.css', 'app.js', 'data/booths.js', 'data/layout.js',
     ...BOOTHS.filter(b => b.img && !/^https?:/.test(b.img)).map(b => b.img)];
   const c = await caches.open('it26-runtime'); const pg = $('#offProg'); pg.hidden = false; let done = 0, fail = 0;
   const q = urls.slice();
@@ -482,6 +556,6 @@ $('#btnOffline').onclick = async () => {
 /* ---------- 啟動 ---------- */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 updateBadge();
-setZone(zone);
+requestAnimationFrame(layoutMap);
 const hb = new URLSearchParams(location.search).get('b'); if (hb && BY[hb.toUpperCase()]) setTimeout(() => gotoBooth(hb.toUpperCase()), 300);
 })();
