@@ -52,13 +52,14 @@
             <symbol id="i-door" viewBox="0 0 24 24"><path d="M5 3h10v18H5z" opacity=".35"/><path d="M13 12l6 0M16 9l3 3-3 3" stroke="currentColor" stroke-width="2.2" fill="none"/></symbol>
             <symbol id="i-stamp" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3.4"/><rect x="10.3" y="7.6" width="3.4" height="4.6" rx=".8"/><path d="M5.5 12.2h13a1.6 1.6 0 0 1 1.6 1.6v2.6H3.9v-2.6a1.6 1.6 0 0 1 1.6-1.6z"/><rect x="3" y="18" width="18" height="2.6" rx="1.3"/></symbol>
           </defs>
-          <g id="gVenue"></g><g id="gHall"></g><g id="gMarks"></g><g id="gCells"></g><g id="gPoi"></g><g id="gIcons"></g><g id="gRoute"></g><g id="gStatus"></g>
+          <g id="gVenue"></g><g id="gHall"></g><g id="gMarks"></g><g id="gCells"></g><g id="gPoi"></g><g id="gIcons"></g><g id="gRoute"></g><g id="gNav"></g><g id="gStatus"></g>
         </svg>
         <div class="map-tools">
           <button id="zoomIn" aria-label="放大">＋</button>
           <button id="zoomOut" aria-label="縮小">－</button>
           <button id="zoomFit" aria-label="全覽">⤢</button>
           <button id="routeBtn" aria-label="逛展路線" class="route-btn">🧭</button>
+          <button id="nearBtn" aria-label="最近的設施" class="route-btn">🚻</button>
         </div>
         <div class="map-legend">
           <span><i class="lgb fav">★</i>收藏</span>
@@ -68,6 +69,7 @@
           <span><i class="lg pil"></i>柱子</span>
         </div>
         <div class="route-bar" id="routeBar" hidden></div>
+        <div class="nav-bar" id="navBar" hidden></div>
         <div class="map-hint" id="mapHint">點攤位看資訊 · 雙指縮放</div>
       </div>
     </section>
@@ -87,6 +89,7 @@
           <button data-f="buy">🛒 有清單</button>
           <button data-f="todo">未逛</button>
         </div>
+        <div class="chips cty" id="ctyChips"></div>
       </div>
       <div class="count" id="listCount"></div>
       <ul class="booth-list" id="boothList"></ul>
@@ -130,8 +133,11 @@
         <button class="btn danger" id="btnReset">清除所有記錄</button>
       </div>
       <div class="card">
-        <h3>關於</h3>
-        <p class="muted">攤位資料整理自官方導覽圖與<a href="https://illustrationtaipei.com/taichung/exhibitors" target="_blank" rel="noopener">官網參展名單</a>（共 <span id="nBooth"></span> 攤）。若現場有異動，以官方公告為準。</p>
+        <h3>關於本站</h3>
+        <p><b>非官方、非營利的個人逛展小工具</b>，與台中國際插畫博覽會主辦單位無關，不收費、沒有廣告、不做任何追蹤統計。</p>
+        <p class="muted">攤位號碼、品牌名稱、國家與社群連結整理自<a href="https://illustrationtaipei.com/taichung/exhibitors" target="_blank" rel="noopener">官網參展名單</a>（資料日期 <span id="dataDate"></span>，共 <span id="nBooth"></span> 攤）；地圖依大會官方 GUIDEMAP 重新繪製；場館設施參考臺中國際會展中心平面圖。一切以現場與官方公告為準。</p>
+        <p class="muted">品牌圖示與名稱的著作權屬於各創作者／品牌。若創作者或主辦單位不希望內容出現在這裡，請聯絡站長，會盡快移除。</p>
+        <p class="muted" id="contactLine" hidden>聯絡站長：<span id="contactLinks"></span></p>
       </div>
     </section>
   </main>

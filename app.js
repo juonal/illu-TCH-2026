@@ -1,6 +1,11 @@
 (() => {
 'use strict';
 const BOOTHS = window.BOOTHS || [];
+// 選填：站長聯絡方式（留空就不顯示），例 {threads: 'your_handle', instagram: 'your_handle'}
+const CONTACT = {threads: '', instagram: ''};
+const DATA_DATE = '2026-12-21';
+const CNAME = {KR: '韓國', JP: '日本', TH: '泰國', HK: '香港', MO: '澳門', SG: '新加坡', MY: '馬來西亞', CN: '中國', FR: '法國', PH: '菲律賓', PS: '巴勒斯坦', AR: '阿根廷'};
+const GNAME = {TW: '台灣', KR: '韓國', HKMO: '港澳', JP: '日本', TH: '泰國', SGMY: '新馬', OT: '其他'};
 const BY = Object.fromEntries(BOOTHS.map(b => [b.booth, b]));
 const ORDER = Object.fromEntries(BOOTHS.map((b, i) => [b.booth, i]));
 const $ = s => document.querySelector(s);
@@ -314,7 +319,7 @@ function renderPoi() {
 const iconDone = new Set(); let settleT;
 function scheduleSettle() { clearTimeout(settleT); settleT = setTimeout(settle, 140); }
 function settle() {
-  renderPins(); renderPoi(); renderRoute();
+  renderPins(); renderPoi(); renderRoute(); if (NAV) renderNav();
   const W = vw() / V.s, H = vh() / V.s, cx = V.x + W / 2, cy = V.y + H / 2;
   if (zone !== 'ALL' || V.s > minS() * 1.6) {
     for (const z of 'ABC') { const [x0, y0, x1, y1] = LAY.zones[z]; if (cx >= x0 && cx <= x1 && cy >= y0 - 200 && cy <= y1 + 200) { if (zone !== z) setZone(z, true); break; } }
@@ -333,7 +338,7 @@ function settle() {
 const ptrs = new Map(); let gesture = null, lastTap = 0, tapT;
 const rel = e => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 vp.addEventListener('pointerdown', e => {
-  if (e.target.closest('.map-tools, .route-bar, .map-legend')) return;
+  if (e.target.closest('.map-tools, .route-bar, .nav-bar, .map-legend')) return;
   vp.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, rel(e));
   if (ptrs.size === 1) { const [x, y] = rel(e); gesture = {type: 'pan', sx: x, sy: y, vx: V.x, vy: V.y, moved: false, t: Date.now()}; }
   else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; gesture = {type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: V.s, moved: true}; }
@@ -430,7 +435,7 @@ function buildGrid() {
   const access = {};
   for (const [id, c] of Object.entries(CELL)) access[id] = nearestWalk(c.cx, c.cy);
   for (const [k, p] of Object.entries(ENTR)) access['@' + k] = nearestWalk(p.x, p.y);
-  return GRID = {walk, access};
+  return GRID = {walk, access, near: nearestWalk};
 }
 function dijkstra(src) {
   const {walk} = GRID, N = GW * GH;
@@ -674,13 +679,98 @@ $('#rGo').onclick = () => {
   }, 30);
 };
 $('#routeBtn').onclick = () => openRouteModal();
-if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth, view: (s, x, y) => { V.s = s; V.x = x; V.y = y; applyView(); settle(); }}; // 僅 ?debug 時供測試
+
+/* ---------- 最近的廁所／集章站／服務台／出口 ---------- */
+const NEAR_KINDS = {
+  wc: {icon: '🚻', label: '廁所'}, stamp: {icon: '🎫', label: '集章站'}, svc: {icon: '💁', label: '服務台・醫務室'}, door: {icon: '🚪', label: '出入口'}};
+function facilities(kind) {
+  const F = [], c = (x, y, name, out) => F.push({x, y, name, out: !!out});
+  if (kind === 'wc') {
+    for (const m of LAY.marks) if (m.icon === 'wc') c(m.x + m.w / 2, m.y + m.h / 2, '展區廁所');
+    for (const p of (LAY.venue && LAY.venue.pts) || []) if (p.t === 'wc' || p.t === 'acc' || p.t === 'fam')
+      c(p.x, p.y, {wc: '場館廁所', acc: '無障礙廁所', fam: '親子廁所'}[p.t], true);
+  } else if (kind === 'stamp') LAY.stamps.forEach(([x, y], i) => c(x, y, `集章站 ${i + 1}`));
+  else if (kind === 'svc') {
+    for (const m of LAY.marks) if (m.label === '服務台') c(m.x + m.w / 2, m.y + m.h / 2, '服務台');
+    for (const p of (LAY.venue && LAY.venue.pts) || []) if (p.t === 'svc' || p.t === 'aid') c(p.x, p.y, p.t === 'aid' ? '醫務室' : '館方服務台', true);
+  } else { c(ENTR.entrance.x, ENTR.entrance.y, '一般票入口'); c(ENTR.exit.x, ENTR.exit.y, '出口・特殊票種入口'); }
+  return F;
+}
+let NAV = null; // {kind, from, target, pts, m}
+function nearestFrom(fromKey, kind) {
+  buildGrid();
+  const src = GRID.access[fromKey]; if (src == null || src < 0) return null;
+  const run = dijkstra(src), xy = g => [(g % GW) * RG + RG / 2, Math.floor(g / GW) * RG + RG / 2];
+  const doors = ['entrance', 'exit'].map(k => ({k, g: GRID.access['@' + k], p: ENTR[k]}));
+  let best = null;
+  for (const f of facilities(kind)) {
+    let d, end, tail = null;
+    if (f.out) { // 展區外的設施：走到最近的出入口，再直線過去
+      for (const dr of doors) { const dd = run.dist[dr.g] + Math.hypot(f.x - dr.p.x, f.y - dr.p.y) / RG;
+        if (d == null || dd < d) { d = dd; end = dr.g; tail = [f.x, f.y]; } }
+    } else { end = GRID.near(f.x, f.y); d = run.dist[end]; }
+    if (isFinite(d) && (!best || d < best.d)) best = {d, end, tail, f};
+  }
+  if (!best) return null;
+  const pts = []; let c = best.end; while (c !== -1 && c !== src) { pts.push(c); c = run.par[c]; } pts.push(src); pts.reverse();
+  const line = pts.map(xy); if (best.tail) line.push(best.tail); else line.push([best.f.x, best.f.y]);
+  return {kind, from: fromKey, target: best.f, pts: line, m: Math.round(best.d * RG / UPM)};
+}
+function navOrigin() {
+  if (sheetBooth && CELL[sheetBooth]) return sheetBooth;
+  if (selBooth && CELL[selBooth]) return selBooth;
+  if (RT && S.route && RT.stops[S.route.cur]) return RT.stops[S.route.cur];
+  return '@entrance';
+}
+function originLabel(k) { return k.startsWith('@') ? ENTR[k.slice(1)].label : `${k} ${BY[k].name}`; }
+function startNav(kind, fromKey) {
+  const r = nearestFrom(fromKey, kind);
+  if (!r) return toast('找不到可走的路線');
+  NAV = r; closeSheet(); show('map');
+  requestAnimationFrame(() => {
+    const xs = r.pts.map(p => p[0]), ys = r.pts.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), W = vw(), H = vh() - 120;
+    V.s = Math.min(2, Math.max(minS(), Math.min(W / (x1 - x0 + 200), H / (y1 - y0 + 200))));
+    V.x = (x0 + x1) / 2 - W / V.s / 2; V.y = (y0 + y1) / 2 - (vh() / 2 + 20) / V.s; clampView(); applyView(); renderNav();
+  });
+}
+function renderNav() {
+  const g = $('#gNav'), bar = $('#navBar');
+  if (!NAV) { g.innerHTML = ''; bar.hidden = true; return; }
+  const t = NAV.target, r = Math.max(16, 12 / V.s), K = NEAR_KINDS[NAV.kind];
+  const pts = NAV.pts.map(p => p.join(',')).join(' ');
+  g.innerHTML = `<polyline class="ncase" points="${pts}" stroke-width="10"/><polyline class="npath" points="${pts}" stroke-width="5"/>` +
+    `<g class="ntarget"><circle cx="${t.x}" cy="${t.y}" r="${r * 1.6}" class="pulse"/><circle cx="${t.x}" cy="${t.y}" r="${r}" stroke-width="${r * .18}"/><text x="${t.x}" y="${t.y}" font-size="${r * 1.05}">${K.icon}</text></g>`;
+  bar.innerHTML = `<span class="nb-ic">${K.icon}</span><div class="nb-main"><b>最近的${K.label}：${esc(t.name)}</b>
+    <small>從 ${esc(originLabel(NAV.from))} 走約 ${NAV.m} m（${Math.max(1, Math.round(NAV.m / 50))} 分）${t.out ? '・在展區外，經出入口' : ''}</small></div><button data-nav="close" aria-label="關閉">✕</button>`;
+  bar.hidden = false;
+}
+$('#navBar').addEventListener('click', e => { if (e.target.closest('[data-nav=close]')) { NAV = null; renderNav(); } });
+function openNearPicker() {
+  const from = navOrigin();
+  sheetBooth = null;
+  $('#sheetBody').innerHTML = `<div class="s-sec"><h4>📍 找最近的設施</h4></div>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">起點：${esc(originLabel(from))}${from === '@entrance' ? '（先點選一個攤位，可以從那裡出發）' : ''}</p>
+    <div class="near-grid">${Object.entries(NEAR_KINDS).map(([k, v]) => `<button class="btn" data-near="${k}" data-from="${from}"><span>${v.icon}</span>${v.label}</button>`).join('')}</div>`;
+  $('#sheet').classList.add('show'); $('#sheetBg').classList.add('show');
+}
+$('#nearBtn').onclick = () => openNearPicker();
+$('#sheetBody').addEventListener('click', e => {
+  const t = e.target.closest('[data-near]'); if (!t) return;
+  e.stopImmediatePropagation(); startNav(t.dataset.near, t.dataset.from);
+}, true);
+if (/[?&]debug\b/.test(location.search)) window.__route = {buildGrid, dijkstra, planRoute, grid: () => GRID, GW, GH, RG, sel: () => selBooth, nearestFrom: (f, k) => nearestFrom(f, k), view: (s, x, y) => { V.s = s; V.x = x; V.y = y; applyView(); settle(); }}; // 僅 ?debug 時供測試
 $('#btnRouteCart').onclick = () => openRouteModal();
 
 /* ---------- 攤位清單 ---------- */
-let listF = 'all';
+let listF = 'all', ctyF = 'all';
 $('#listChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
   listF = b.dataset.f; $$('#listChips button').forEach(x => x.classList.toggle('on', x === b)); renderList(); });
+(() => { const cnt = {}; BOOTHS.forEach(b => cnt[b.g] = (cnt[b.g] || 0) + 1);
+  $('#ctyChips').innerHTML = `<button data-c="all" class="on">全部國家</button>` + Object.keys(GNAME).filter(g => cnt[g]).map(g => `<button data-c="${g}">${GNAME[g]} <small>${cnt[g]}</small></button>`).join('');
+  $('#ctyChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    ctyF = b.dataset.c; $$('#ctyChips button').forEach(x => x.classList.toggle('on', x === b)); renderList(); });
+})();
 let qT; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, 120); });
 function renderList() {
   const q = norm($('#q').value.trim());
@@ -689,10 +779,11 @@ function renderList() {
     if (listF === 'fav' && !S.fav[b.booth]) return false;
     if (listF === 'buy' && !itemsOf(b.booth).length) return false;
     if (listF === 'todo' && S.visited[b.booth]) return false;
+    if (ctyF !== 'all' && b.g !== ctyF) return false;
     if (q && !(norm(b.name).includes(q) || norm(b.booth).includes(q))) return false;
     return true;
   });
-  $('#listCount').textContent = `${res.length} 個攤位` + (listF === 'fav' || listF === 'buy' ? '（依攤位順序，可當逛展路線）' : '');
+  $('#listCount').textContent = `${res.length} 個攤位${ctyF !== 'all' ? '・' + GNAME[ctyF] : ''}` + (listF === 'fav' || listF === 'buy' ? '（依攤位順序，可當逛展路線）' : '');
   $('#boothList').innerHTML = res.map(b => {
     const n = itemsOf(b.booth).length;
     return `<li data-b="${b.booth}" class="${S.visited[b.booth] ? 'done' : ''}">
@@ -733,18 +824,28 @@ function itemHTML(it, showBooth) {
       ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}</div>
     <button class="chk ${it.bought ? 'on' : ''}" data-buy="${it.id}" aria-label="已購買">✓</button></div>`;
 }
+function socialHTML(b) {
+  const L = [];
+  if (b.ig) L.push(`<a class="soc ig" href="https://www.instagram.com/${encodeURIComponent(b.ig)}/" target="_blank" rel="noopener">IG @${esc(b.ig)}</a>`);
+  if (b.th) L.push(`<a class="soc th" href="https://www.threads.net/@${encodeURIComponent(b.th)}" target="_blank" rel="noopener">Threads @${esc(b.th)}</a>`);
+  if (b.fb) L.push(`<a class="soc fb" href="https://www.facebook.com/${esc(b.fb)}" target="_blank" rel="noopener">Facebook</a>`);
+  if (b.web) L.push(`<a class="soc web" href="https://${esc(b.web)}" target="_blank" rel="noopener">網站</a>`);
+  return L.length ? `<div class="socials">${L.join('')}</div>` : '';
+}
 function renderSheet() {
   const b = BY[sheetBooth]; if (!b) return;
   const its = itemsOf(b.booth).sort((a, c) => a.bought - c.bought || a.ts - c.ts);
   const sum = its.reduce((s, i) => s + i.price * i.qty, 0);
   $('#sheetBody').innerHTML = `
-    <div class="s-head">${avatar(b)}<div><h2>${esc(b.name)}</h2>${bn(b)} <span class="muted" style="font-size:12px">${b.zone} 區</span></div></div>
+    <div class="s-head">${avatar(b)}<div><h2>${esc(b.name)}</h2>${bn(b)} <span class="muted" style="font-size:12px">${b.zone} 區・${b.c ? CNAME[b.c] || b.c : GNAME[b.g] || '台灣'}</span></div></div>
+    ${socialHTML(b)}
     <div class="s-actions">
       <button data-act="fav" class="${S.fav[b.booth] ? 'on' : ''}"><span>${S.fav[b.booth] ? '★' : '☆'}</span>收藏</button>
       <button data-act="visit" class="${S.visited[b.booth] ? 'on v' : ''}"><span>${S.visited[b.booth] ? '✅' : '⬜'}</span>已逛</button>
       <button data-act="map"><span>📍</span>地圖</button>
       <a class="${b.url ? '' : 'dis'}" href="${esc(b.url || '#')}" target="_blank" rel="noopener"><span>🔗</span>介紹</a>
     </div>
+    <div class="near-row"><span class="muted">最近：</span>${Object.entries(NEAR_KINDS).map(([k, v]) => `<button data-near="${k}" data-from="${b.booth}">${v.icon} ${v.label.split('・')[0]}</button>`).join('')}</div>
     <div class="s-sec"><h4>想買清單 ${its.length ? `<span class="muted" style="font-weight:400;font-size:13px">· ${money(sum)}</span>` : ''}</h4>
       <button class="btn primary sm" data-act="add">＋ 新增商品</button></div>
     ${its.map(i => itemHTML(i)).join('') || '<div class="empty">看到想買的？拍照並記下品名、價格</div>'}`;
@@ -908,7 +1009,11 @@ $('#fileImport').addEventListener('change', async e => {
 
 /* ---------- 更多 ---------- */
 async function renderMore() {
-  $('#nBooth').textContent = BOOTHS.length;
+  $('#nBooth').textContent = BOOTHS.length; $('#dataDate').textContent = DATA_DATE;
+  const cl = [];
+  if (CONTACT.threads) cl.push(`<a href="https://www.threads.net/@${encodeURIComponent(CONTACT.threads)}" target="_blank" rel="noopener">Threads @${esc(CONTACT.threads)}</a>`);
+  if (CONTACT.instagram) cl.push(`<a href="https://www.instagram.com/${encodeURIComponent(CONTACT.instagram)}/" target="_blank" rel="noopener">IG @${esc(CONTACT.instagram)}</a>`);
+  $('#contactLine').hidden = !cl.length; $('#contactLinks').innerHTML = cl.join('、');
   let t = `收藏 ${Object.keys(S.fav).length} · 已逛 ${Object.keys(S.visited).length} · 商品 ${S.items.length}（${S.items.filter(i => i.photo).length} 張照片）`;
   if (navigator.storage && navigator.storage.estimate) {
     try { const e = await navigator.storage.estimate(); t += `<br>已使用約 ${(e.usage / 1048576).toFixed(1)} MB`; } catch (_) {}

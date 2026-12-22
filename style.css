@@ -324,3 +324,22 @@ body{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.55) 0 1
 .map-legend::-webkit-scrollbar{display:none}
 .tile{fill:rgba(255,255,255,.75);stroke:rgba(20,33,61,.25);stroke-width:1.5}
 .cell .tilet{fill:#14213d;font-weight:900;text-anchor:start;dominant-baseline:central;pointer-events:none}
+
+/* 國家篩選、社群連結、最近設施 */
+.chips.cty{padding-top:4px}.chips.cty button{font-size:12px;padding:4px 10px}.chips.cty small{opacity:.6;font-weight:600}
+.socials{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.soc{font-size:12.5px;font-weight:800;text-decoration:none;color:var(--ink);background:#fff;border:var(--stroke);border-radius:14px;padding:4px 10px;box-shadow:2px 2px 0 var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.soc.ig{background:#fde3ec}.soc.th{background:#ececec}.soc.fb{background:#dfe9fb}.soc.web{background:#e4f4f4}
+.near-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 12px;font-size:12px}
+.near-row button{border:1.5px solid var(--ink);background:#fff;border-radius:12px;padding:4px 9px;font-size:12.5px;font-weight:700}
+.near-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.near-grid .btn{flex-direction:column;justify-content:center;padding:12px 4px;font-size:14px}.near-grid .btn span{font-size:24px}
+.ncase{fill:none;stroke:#fff;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.npath{fill:none;stroke:#2a9d8f;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:10 7;animation:rdash 1s linear infinite}
+.ntarget circle{fill:#fff;stroke:var(--ink)}.ntarget .pulse{fill:rgba(92,196,188,.35);stroke:none;animation:npulse 1.4s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.ntarget text{text-anchor:middle;dominant-baseline:central}
+@keyframes npulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:0}}
+.nav-bar{position:absolute;left:8px;right:60px;top:8px;z-index:4;background:#fff;border:var(--stroke);box-shadow:var(--pop);border-radius:14px;padding:7px 8px 7px 10px;display:flex;align-items:center;gap:8px}
+.nav-bar .nb-ic{font-size:22px}.nav-bar .nb-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.nav-bar b{font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nav-bar small{font-size:11.5px;color:#5d6b80}
+.nav-bar button{border:var(--stroke);background:#fff;border-radius:10px;width:32px;height:32px;font-weight:900;flex:none}
